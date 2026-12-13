@@ -211,7 +211,24 @@ static uint32_t uni_count(uint32_t part)
 static uint8_t grp_v[NPART][NV];                /* each sound's group: its cards, in spread order */
 static uint32_t grp_n[NPART];
 
-#include "obv_acid.h"                           /* (rei01 0.4) la voz ÁCIDA: la pista A, cuando está prendida */
+#include "obv_acid.h"
+#include "obv_wt_tables.h"
+/* (rei01 0.5) a wavetable oscillator: WAVE 4-7 = table 0-3, pw = the position (PW and the LFO's PWM move it).
+ * The mip by pitch keeps it alias free; linear between samples and between frames. No delay (osc_step's is one
+ * sample: shortcut: osc 1 and 2 one sample apart when one is WT, inaudible). */
+static inline __attribute__((always_inline)) int32_t wt_step(osc_t *o, uint32_t inc, uint32_t pw, uint32_t w, int32_t reset_t)
+{
+    uint32_t ph = o->ph + inc, m = inc < 24000000u ? 0u : inc < 97000000u ? 1u : inc < 390000000u ? 2u : 3u;
+    uint32_t f = pw >> 28, ff = (pw >> 12) & 0xFFFFu, i = ph >> 24, j = (i + 1u) & 255u, fi = (ph >> 8) & 0xFFFFu;
+    const int16_t *a = WT[w - 4u][m][f], *b = WT[w - 4u][m][f < WT_F - 1u ? f + 1u : f];
+    int32_t sa, sb;
+    if (reset_t >= 0) ph = (inc >> 15) * (uint32_t)reset_t;
+    sa = a[i] + (int32_t)(((int64_t)(a[j] - a[i]) * fi) >> 16);
+    sb = b[i] + (int32_t)(((int64_t)(b[j] - b[i]) * fi) >> 16);
+    o->ph = ph;
+    o->prev = sa + (int32_t)(((int64_t)(sb - sa) * ff) >> 16);
+    return o->prev;
+}                           /* (rei01 0.4) la voz ÁCIDA: la pista A, cuando está prendida */
 static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 {
     if (!part && ctl_acid_on) { acid_note_on(note, vel); return; }
@@ -695,10 +712,10 @@ static void voice_render(voice_t *v, int32_t *out)
             ie = m < (int32_t)(inc1 >> 4) ? inc1 >> 4 : (uint32_t)m;
             d1 = ie >> 15;
         }
-        s1 = osc_step(&v->o1, ie, d1, pw1, ww1, hw1, -1);
+        s1 = ww1 >= 4u ? wt_step(&v->o1, ie, pw1, ww1, -1) : osc_step(&v->o1, ie, d1, pw1, ww1, hw1, -1);
         if (sy && v->o1.ph < ie && d1)
             rt = (int32_t)(v->o1.ph / d1);
-        s2 = osc_step(&v->o2, inc2, d2, pw2, ww2, hw2, rt);
+        s2 = ww2 >= 4u ? wt_step(&v->o2, inc2, pw2, ww2, rt) : osc_step(&v->o2, inc2, d2, pw2, ww2, hw2, rt);
         o2n = v->o2.prev;
         mix = s1 * l1 + s2 * l2;
         if (ln) mix += ((int32_t)(xorshift(&v->noise) >> 16) - 32768) * ln;
