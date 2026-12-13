@@ -1030,11 +1030,20 @@ static void layer_knob(knob_view_t *k, uint32_t i)
     }
 }
 
+static uint32_t card_until;                     /* (rei01) the title card shows until then (0: none) */
 static void draw_page(void)
 {
     knob_view_t k[4];
     uint32_t i;
     const page_t *pg = &PAGE[page];
+    {                                           /* (rei01) a new page: its name big for CARD_MS, then the page */
+        static uint32_t card_pg = 0xFFFFFFFFu;
+        if (!layer && !seq_shown() && page != card_pg) {
+            uint32_t first = card_pg == 0xFFFFFFFFu;
+            card_pg = page;
+            if (!first && pg->title[0]) { ui_card(pg->title, 0); card_until = fm1_ms + CARD_MS; return; }
+        }
+    }
     for (i = 0; i < 4u; i++) {
         int32_t p = pg->p[i];
         k[i].present = 0;
@@ -2808,6 +2817,7 @@ static void app_main(void)
         } else {
         if (bat_poll()) dirty_hdr = 1;
         if (dirty_hdr && fm1_ms - t_hdr >= 30u) { dirty_hdr = 0; t_hdr = fm1_ms; draw_header(); }
+        if (card_until && (int32_t)(fm1_ms - card_until) >= 0) { card_until = 0; dirty_page = 1; }   /* (rei01) the card's time is up */
         if (dirty_page && fm1_ms - t_page >= 30u) { dirty_page = 0; t_page = fm1_ms; draw_page(); }
         if (dirty_tags) { dirty_tags = 0; draw_tags(); }
         if (page == PG_MIXER) {                 /* the mixer: its strip instead of the scope and the voice lights */

@@ -14,7 +14,7 @@
 #define LDR_NAME "REI01"
 #endif
 #ifndef LDR_COLOUR
-#define LDR_COLOUR 0x3C1Du               /* OberVave's blue, #3C82EB */
+#define LDR_COLOUR 0xE903u               /* rei01's red, #E8201A */
 #endif
 #define LDR_BG 0x1082u                   /* the hub's background, #151213 */
 #define LDR_INK 0xEF5Cu                  /* its text, #EFE8E1 */

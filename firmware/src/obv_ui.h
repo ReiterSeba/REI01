@@ -7,18 +7,20 @@
  *   46..143  the page: title between rules, four knobs (label above, value below)
  *   146..195 the scope
  *   200..236 the voice LEDs */
-#define C_PANEL RGB(14, 18, 28)                 /* blue-black */
-#define C_CREAM RGB(226, 232, 240)              /* the legends: near white, a little cold */
-#define C_AMBER RGB(96, 176, 255)               /* the accent: the light blue of the originals' silkscreen */
+/* rei01: black and red, minimal ("Terminal"): black panel, one red, its dim shades for what is off, warm white only for
+ * the numbers. Thin frames with cut corners, segmented bars instead of round knobs. */
+#define C_PANEL RGB(0, 0, 0)                    /* black */
+#define C_CREAM RGB(255, 236, 226)              /* the numbers: warm white */
+#define C_AMBER RGB(232, 32, 26)                /* the accent: the red */
 #define C_RED RGB(255, 44, 32)
-#define C_RED_DIM RGB(62, 18, 14)
-#define C_DIMT RGB(120, 142, 172)
-#define C_RULE RGB(48, 60, 84)
-#define C_KNOB RGB(38, 44, 56)
-#define C_KNOB_HI RGB(84, 96, 118)
-#define C_SCOPE_BG RGB(8, 12, 22)
-#define C_SCOPE_MID RGB(28, 40, 64)
-static const uint16_t STRIPE[3] = {RGB(30, 70, 190), RGB(60, 130, 235), RGB(120, 190, 255)};
+#define C_RED_DIM RGB(62, 10, 8)
+#define C_DIMT RGB(176, 52, 40)                 /* the labels: a softer red */
+#define C_RULE RGB(96, 16, 12)                  /* rules and frames */
+#define C_KNOB RGB(44, 8, 6)                    /* a segment that is off */
+#define C_KNOB_HI RGB(110, 18, 14)
+#define C_SCOPE_BG RGB(0, 0, 0)
+#define C_SCOPE_MID RGB(40, 7, 5)
+static const uint16_t STRIPE[3] = {RGB(120, 12, 8), RGB(200, 26, 18), RGB(255, 84, 64)};
 
 /* a * (1 - t) + b * t for RGB565, t = 0..256 */
 static uint16_t blend565(uint16_t a, uint16_t b, uint32_t t)
@@ -87,22 +89,25 @@ static void cv_arc(int32_t cx, int32_t cy, int32_t rad, int32_t deg0, int32_t de
     }
 }
 
-/* a knob: label above, the value's arc and pointer, the value below. v / max, bip: the arc grows from the middle */
+/* a frame of 1 px with the top-left and bottom-right corners cut (c px) */
+static void cv_frame(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t c, uint16_t col)
+{
+    cv_line(x0 + c, y0, x1, y0, col); cv_line(x1, y0, x1, y1 - c, col); cv_line(x1, y1 - c, x1 - c, y1, col);
+    cv_line(x1 - c, y1, x0, y1, col); cv_line(x0, y1, x0, y0 + c, col); cv_line(x0, y0 + c, x0 + c, y0, col);
+}
+
+/* (rei01) a control: label above, a frame with a ramp of 12 segments (rising heights), the value below. v / max;
+ * bip: lit from the middle out. Same place and size as the old round knob (cx, cy its centre) */
 static void cv_knob(int32_t cx, int32_t cy, const char *label, const char *value, int32_t v, int32_t max, int32_t bip)
 {
-    int32_t ang = 225 - (max ? 270 * v / max : 0), px, py, qx, qy, r = 15;
+    int32_t i, n = max > 0 ? (12 * v + max / 2) / max : 0, x0 = cx - 26, base = cy + 12;
     cv_text(cx - text_w(&FONT_S, label) / 2, cy - 44, &FONT_S, label, C_DIMT);
-    cv_arc(cx, cy, r + 6, 225, -45, C_RULE);
-    if (bip) {
-        if (ang < 90) cv_arc(cx, cy, r + 6, 90, ang, C_AMBER);
-        else cv_arc(cx, cy, r + 6, ang, 90, C_AMBER);
-    } else
-        cv_arc(cx, cy, r + 6, 225, ang, C_AMBER);
-    cv_disc(cx, cy, r, 0, C_KNOB);
-    cv_disc(cx, cy, r, 2, C_KNOB_HI);
-    knob_xy(cx, cy, 5, ang, &px, &py);
-    knob_xy(cx, cy, r - 2, ang, &qx, &qy);
-    cv_line2(px, py, qx, qy, C_CREAM);
+    cv_frame(x0, cy - 22, cx + 26, cy + 17, 5, C_RULE);
+    for (i = 0; i < 12; i++) {
+        int32_t h = 6 + (i * 22) / 11, on = bip ? (n >= 6 ? i >= 6 && i < n : i >= n && i < 6) : i < n;
+        cv_rect(x0 + 3 + 4 * i, base - h, 3, h, on ? C_AMBER : C_KNOB);
+    }
+    if (bip) cv_rect(cx - 1, base + 2, 2, 2, C_DIMT);   /* the middle */
     cv_text(cx - text_w(&FONT_S, value) / 2, cy + 24, &FONT_S, value, C_CREAM);
 }
 
@@ -139,17 +144,16 @@ static void cv_stripes(int32_t y0, int32_t band, int32_t gap, int32_t x_to, int3
             }
 }
 
-static void draw_logo_small(int32_t x, int32_t y)   /* "OBERVAVE" in FONT_S with the bands through the lower half */
+static void draw_logo_small(int32_t x, int32_t y)   /* (rei01) the name, plain red (bands cut the E) */
 {
-    cv_text(x, y, &FONT_S, "REI01", C_CREAM);
-    cv_stripes(y + 10, 2, 0, 0, 1);
+    cv_text(x, y, &FONT_S, "REI01", C_AMBER);
 }
 
 /* ---- the parts of the screen (the app decides when) */
-#define C_TRK_B RGB(255, 150, 40)               /* track B's orange */
-#define C_GREEN RGB(110, 231, 140)
+#define C_TRK_B RGB(255, 190, 170)              /* track B: a pale red */
+#define C_GREEN RGB(255, 120, 100)            /* (rei01: no green, a light red) */
 /* the tracks' colours, everywhere: A the light blue accent, B orange, C green, D pink */
-static const uint16_t C_TRKC[4] = {RGB(96, 176, 255), RGB(255, 150, 40), RGB(110, 220, 150), RGB(255, 96, 150)};
+static const uint16_t C_TRKC[4] = {RGB(232, 32, 26), RGB(255, 190, 170), RGB(255, 110, 90), RGB(170, 22, 16)};   /* (rei01) red shades */
 /* trk: the track the panel is on (its letter before the name, in its colour; the number in red for A) */
 static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const char *tags, uint32_t trk)
 {
@@ -182,16 +186,19 @@ static void ui_page(const char *title, const knob_view_t *k, const char *note)
 {
     int32_t tw = text_w(&FONT_S, title), i;
     cv_begin(240, 98, C_PANEL);
-    cv_rect(6, 9, (240 - tw) / 2 - 14, 1, C_RULE);
-    cv_text((240 - tw) / 2, 1, &FONT_S, title, C_AMBER);
-    cv_rect((240 + tw) / 2 + 8, 9, (240 - tw) / 2 - 14, 1, C_RULE);
+    cv_rect(4, 0, tw + 12, 18, C_AMBER);         /* (rei01) the title black on a red tab, a rule after it */
+    cv_text(10, 1, &FONT_S, title, C_PANEL);
+    cv_rect(tw + 20, 9, 236 - (tw + 20), 1, C_RULE);
     for (i = 0; i < 4; i++)
         if (k[i].present) {
             cv_knob(30 + 60 * i, 62, k[i].label, k[i].value, k[i].v, k[i].max, k[i].bip);
             app_idle();                         /* (a knob is ~1 ms: the keys and MIDI in between) */
         }
-    if (note)
-        cv_text(240 - 4 - text_w(&FONT_S, note), 1, &FONT_S, note, C_RED);
+    if (note) {
+        int32_t nw = text_w(&FONT_S, note);
+        cv_rect(236 - nw - 4, 0, nw + 6, 18, C_PANEL);
+        cv_text(236 - nw, 1, &FONT_S, note, C_CREAM);
+    }
     cv_blit(0, 46);
 }
 
@@ -199,7 +206,9 @@ static void ui_scope(const int16_t *s, uint32_t n)
 {
     uint32_t i;
     cv_begin(240, 50, C_SCOPE_BG);
+    for (i = 30; i < 240; i += 30) cv_rect((int32_t)i, 2, 1, 46, C_SCOPE_MID);   /* (rei01) a dim grid */
     cv_rect(0, 25, 240, 1, C_SCOPE_MID);
+    cv_frame(0, 0, 239, 49, 6, C_RULE);
     for (i = 1; i < n; i++)
         cv_line((int32_t)i - 1, 25 - clampi(s[i - 1u] >> 9, -23, 23), (int32_t)i, 25 - clampi(s[i] >> 9, -23, 23), C_AMBER);
     cv_blit(0, 146);
@@ -209,13 +218,11 @@ static void ui_leds(const volatile int32_t *level, uint32_t n)
 {
     uint32_t v;
     cv_begin(240, 36, C_PANEL);
-    for (v = 0; v < n; v++) {
+    for (v = 0; v < n; v++) {                   /* (rei01) a voice: a block that lights with its level, a frame */
         uint32_t l = (uint32_t)level[v] >> 7;   /* 0..255 */
-        uint16_t c = blend565(C_RED_DIM, RGB(255, 70, 40), l), halo = blend565(C_PANEL, RGB(255, 70, 40), l / 4u);
-        int32_t cx = 22 + (int32_t)v * 28;
-        if (l > 8u) cv_disc(cx, 17, 10, 0, halo);
-        cv_disc(cx, 17, 6, 0, c);
-        cv_disc(cx, 17, 6, 1, blend565(C_PANEL, c, 160));
+        int32_t x = 8 + (int32_t)v * 29;
+        cv_frame(x, 8, x + 24, 26, 3, C_RULE);
+        cv_rect(x + 3, 11, 19, 13, blend565(C_KNOB, C_AMBER, l));
     }
     cv_blit(0, 200);
 }
@@ -343,7 +350,7 @@ static void ui_seq_roll(uint32_t t, uint32_t w0, int32_t cursor, int32_t playhea
         if (n >= len) { cv_rect(x + 1, TOP, 13, AH, C_PANEL); continue; }
         st = seq_step(t, n);
         cv_rect(x + 1, TOP, 13, AH, playhead >= 0 && n == (uint32_t)playhead ? STRIPE[0]
-                                    : cursor >= 0 && n == (uint32_t)cursor ? C_RULE : n % 4u ? C_KNOB : RGB(44, 52, 68));
+                                    : cursor >= 0 && n == (uint32_t)cursor ? C_RULE : n % 4u ? C_KNOB : RGB(70, 12, 9));
         if (n % 4u == 0u) {                     /* the beats: a tick and the step's number */
             char s[4];
             uint32_t v = n + 1u, j = 0;
@@ -479,12 +486,12 @@ static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const
         {   /* (VIBE) the meter beside the level: green, from -6 dB amber, near full red */
             int32_t mh = meter[t] > 44u ? 44 : (int32_t)meter[t], j;
             cv_rect(x + 37, 4, 6, 44, C_KNOB);
-            for (j = 0; j < mh; j += 2) cv_rect(x + 37, 46 - j, 6, 1, j >= 40 ? C_RED : j >= 31 ? RGB(255, 200, 40) : C_GREEN);
+            for (j = 0; j < mh; j += 2) cv_rect(x + 37, 46 - j, 6, 1, j >= 40 ? C_CREAM : j >= 31 ? RGB(255, 120, 100) : C_AMBER);
         }
         cv_text(x + 2, 52, &FONT_S, st, stc);
         cv_rect(x + 2, 72, 24, 18, mute >> t & 1u ? C_RED : C_KNOB);
         cv_text(x + 14 - text_w(&FONT_S, "M") / 2, 73, &FONT_S, "M", mute >> t & 1u ? C_PANEL : C_DIMT);
-        cv_rect(x + 30, 72, 24, 18, solo >> t & 1u ? RGB(255, 210, 60) : C_KNOB);
+        cv_rect(x + 30, 72, 24, 18, solo >> t & 1u ? C_CREAM : C_KNOB);
         cv_text(x + 42 - text_w(&FONT_S, "S") / 2, 73, &FONT_S, "S", solo >> t & 1u ? C_PANEL : C_DIMT);
     }
     cv_blit(0, 146);
@@ -548,31 +555,52 @@ static void ui_seq_lines(const char *l1, uint16_t c1, const char *l2, const char
     cv_blit(0, 136);
 }
 
-/* the splash: the logo (firmware/gen/obv_splash.h, from tools/make_logo.py --splash). The glowing letters strike
- * like a neon tube (a few flickers, then full), the three bands sweep in from the left, the line under it fades in.
- * ~2.4 s, polls meanwhile. Both layers are RLE over one palette; they are read in step, pixel by pixel */
-#include "obv_splash.h"
-#define SPLASH_Y 70
-static void splash_frame(uint32_t fade, int32_t x_to, uint32_t sub)
+/* (rei01) text twice its size: drawn at the canvas origin in FONT_L, then blown up 2x in place (back to front, so no
+ * pixel is read after it was written) and moved to x0, y0. Square pixels on purpose: the terminal look */
+static void cv_text_x2(int32_t x0, int32_t y0, const char *s, uint16_t c)
 {
-    const uint8_t *a = SPLASH_RLE0, *b = SPLASH_RLE1;     /* the letters; the letters with the bands */
-    uint32_t ra = 0, rb = 0, ia = 0, ib = 0, x = 0, y = 0, n = SPLASH_W * SPLASH_H, i;
-    cv_begin(240, SPLASH_H + 40, C_PANEL);
-    for (i = 0; i < n; i++) {
-        uint16_t c;
-        if (!ra) { ra = *a++; ia = *a++; }
-        if (!rb) { rb = *b++; ib = *b++; }
-        ra--; rb--;
-        c = SPLASH_PAL[(int32_t)x < x_to ? ib : ia];
-        if (c != C_PANEL)
-            cv_px[y * 240u + x] = swap16(fade >= 256u ? c : blend565(C_PANEL, c, fade));
-        if (++x == SPLASH_W) { x = 0; y++; }
-    }
-    if (sub) {                                      /* the line under the logo, as in assets/logo.png, in two rows */
-        const char *t1 = "4-TRACK ANALOG POLY", *t2 = "M-VAVE FM-1";
-        uint16_t c = sub >= 256u ? C_AMBER : blend565(C_PANEL, C_AMBER, sub);
-        cv_text((240 - text_w(&FONT_S, t1)) / 2, SPLASH_H + 14, &FONT_S, t1, c);
-        cv_text((240 - text_w(&FONT_S, t2)) / 2, SPLASH_H + 28, &FONT_S, t2, c);
+    int32_t w = text_w(&FONT_L, s), h = 34, x, y;
+    uint16_t bg = swap16(C_PANEL);
+    if (2 * w + x0 > (int32_t)cv_w || 2 * h + y0 > (int32_t)cv_h) return;
+    cv_text(0, 0, &FONT_L, s, c);
+    for (y = 2 * h - 1; y >= 0; y--)
+        for (x = 2 * w - 1; x >= 0; x--) {
+            uint16_t v = cv_px[(uint32_t)(y / 2) * cv_w + (uint32_t)(x / 2)];
+            cv_px[(uint32_t)(y + y0) * cv_w + (uint32_t)(x + x0)] = v;
+        }
+    for (y = 0; y < y0 + 2 * h; y++)            /* what is left of the small copy, outside the big one */
+        for (x = 0; x < w; x++)
+            if (y < y0 || x < x0) cv_px[(uint32_t)y * cv_w + (uint32_t)x] = bg;
+}
+
+/* (rei01) the title card: a page's name big for a moment when the page changes (the app clears it after
+ * CARD_MS), between two thin rules, in the knobs' strip */
+#define CARD_MS 350u
+static void ui_card(const char *title, const char *sub)
+{
+    int32_t tw = text_w(&FONT_L, title);
+    cv_begin(240, 98, C_PANEL);
+    if (2 * tw <= 232) cv_text_x2((240 - 2 * tw) / 2, 16, title, C_AMBER);   /* short names twice the size */
+    else cv_text(tw <= 232 ? (240 - tw) / 2 : 4, 30, &FONT_L, title, C_AMBER);
+    cv_rect(4, 8, 232, 1, C_RULE);                /* (the rules after the text: the 2x blow-up reads the corner) */
+    cv_rect(4, 88, 232, 1, C_RULE);
+    if (sub) cv_text(236 - text_w(&FONT_S, sub), 80, &FONT_S, sub, C_DIMT);
+    cv_blit(0, 46);
+}
+
+/* (rei01) the splash: REI01 big, struck like a tube (two flashes, a dip, then it holds), a red rule drawn out
+ * under it, then the base it stands on. ~2.4 s, polls meanwhile */
+#define SPLASH_Y 60
+static void splash_frame(uint32_t fade, int32_t rule, uint32_t sub)
+{
+    cv_begin(240, 120, C_PANEL);
+    if (fade) cv_text_x2((240 - 2 * text_w(&FONT_L, "REI01")) / 2, 6, "REI01", fade >= 256u ? C_AMBER : blend565(C_PANEL, C_AMBER, fade));
+    if (rule > 0) cv_rect(120 - rule / 2, 80, rule, 2, C_AMBER);
+    if (sub) {
+        const char *t1 = "M-VAVE FM-1", *t2 = "BASE: OBERVAVE 3.9";
+        uint16_t c = sub >= 256u ? C_DIMT : blend565(C_PANEL, C_DIMT, sub);
+        cv_text((240 - text_w(&FONT_S, t1)) / 2, 88, &FONT_S, t1, c);
+        cv_text((240 - text_w(&FONT_S, t2)) / 2, 104, &FONT_S, t2, c);
     }
     cv_blit(0, SPLASH_Y);
 }
@@ -585,8 +613,8 @@ static void ui_splash(void)
     lcd_fill(0, 0, 240, 240, C_PANEL);
     for (k = 0; k < 30u; k++) {
         uint32_t fade = k < 12u ? STRIKE[k] : 256u, sub = k < 16u ? 0u : (k - 16u) * 32u;
-        int32_t x_to = k < 10u ? 0 : (int32_t)((k - 10u) * (k - 10u) * 240u / 196u) + 2;   /* eases in, 10 .. 24 */
-        splash_frame(fade, x_to, sub);
+        int32_t rule = k < 10u ? 0 : (int32_t)((k - 10u) * (k - 10u) * 232u / 196u) + 2;   /* eases out, 10 .. 24 */
+        splash_frame(fade, rule > 232 ? 232 : rule, sub);
         while (fm1_ms - t0 < 40u * (k + 1u)) platform_poll();
     }
     while (fm1_ms - t0 < 2400u) platform_poll();     /* it stands for a while: 2.4 s from power-on */
