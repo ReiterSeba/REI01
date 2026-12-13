@@ -79,13 +79,13 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #include "bootguard.h"
 
 #ifndef APP_NAME
-#define APP_NAME "OBERVAVE"
+#define APP_NAME "REI01"
 #endif
 #ifndef FELUCCA_ID
 #if BOARD_SMK37
 #define FELUCCA_ID SMK_MODEL "_9500"            /* SMK-37 Pro_95XY (Elite, MKE-P37: SMK_MODEL), tools/build.py */
 #else
-#define FELUCCA_ID "FM-1_9500"                  /* package identity: 95XY = OberVave X.Y, 9500 a dev build (tools/build.py) */
+#define FELUCCA_ID "FM-1_6000"                  /* package identity: 60XY = rei01 X.Y, 6000 a dev build (tools/build.py) */
 #endif
 #endif
 #ifndef APP_VER

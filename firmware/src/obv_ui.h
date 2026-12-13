@@ -141,7 +141,7 @@ static void cv_stripes(int32_t y0, int32_t band, int32_t gap, int32_t x_to, int3
 
 static void draw_logo_small(int32_t x, int32_t y)   /* "OBERVAVE" in FONT_S with the bands through the lower half */
 {
-    cv_text(x, y, &FONT_S, "OBERVAVE", C_CREAM);
+    cv_text(x, y, &FONT_S, "REI01", C_CREAM);
     cv_stripes(y + 10, 2, 0, 0, 1);
 }
 
@@ -172,7 +172,7 @@ static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const
         cv_rect(x + 18, y + 3, 2, 4, bc);
         for (i = 0; i < (uint32_t)ui_bat && i < 3u; i++) cv_rect(x + 2 + 5 * (int32_t)i, y + 2, 4, 6, ui_bat == 1 ? C_AMBER : C_CREAM);
     }
-    draw_logo_small(240 - 4 - text_w(&FONT_S, "OBERVAVE"), 4);
+    draw_logo_small(240 - 4 - text_w(&FONT_S, "REI01"), 4);
     cv_rect(0, 42, 240, 1, C_RULE);
     cv_blit(0, 0);
 }
