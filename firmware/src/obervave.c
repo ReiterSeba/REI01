@@ -62,7 +62,7 @@ static struct {
     uint8_t mix_lvl[NTRK];                      /* the mixer: level 0..127 (100 = unity) */
     uint8_t mix_cho[NTRK], mix_dly[NTRK], mix_rev[NTRK];   /* the sends into chorus, delay, reverb 0..127 */
     int8_t mix_pan[NTRK];                       /* -64..64 */
-    uint8_t mix_mute, mix_solo, rec_q, sync_int;   /* mute, solo: bit t; rec_q: (unused); sync_int: 1 = SYNC INTERNAL
+    uint8_t mix_mute, mix_solo, rec_q, sync_int;   /* mute, solo: bit t; rec_q: CH11_OK once the channel was moved to 11; sync_int: 1 = SYNC INTERNAL
                                                  * (a MIDI clock, start and stop are ignored) */
     uint8_t fx[NFXP], fx_ok;                    /* the effects (chorus, delay, reverb): the song's, not a sound's; ok: FX_OK */
     uint8_t rec_qt[NTRK], rec_qt_ok;            /* REC's quantise per track; ok: RQT_OK */
@@ -82,6 +82,7 @@ static struct {
 #define SET_SIZE_35 ((uint32_t)((uint8_t *)&set.sc_key - (uint8_t *)&set))   /* (3.5's settings: the same, without the SCALE page) */
 #define MIDI_OUT_CH (set.midi_ch ? (set.midi_ch - 1u + seq_trk % NTRK) & 15u : 0u)   /* the keys go out on the track's MIDI channel (OMNI: 1) */
 #define RQT_OK 0xA5u
+#define CH11_OK 0x0Bu                           /* (0.10) rec_q = this: the MIDI CH 11 move was made (FNTSMG-37 3.6: A-D = ch 11-14) */
 static const char *const LK_NAME[3] = {"LINK OFF", "LINK ON", "LINK CONTROL"};   /* (3.4) VIBE LINK, obv_link.h */
 #define M_OK 0x3Cu
 #define DV_OK 0x5Du
@@ -1206,6 +1207,7 @@ static void app_main(void)
     if (set.m_ok != M_OK) { set.m_vol = 100; set.m_dj = 64; set.m_drive = 0; set.m_comp = 0; set.m_ok = M_OK; }
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
     if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
+    if (set.rec_q != CH11_OK) { set.midi_ch = 11; set.rec_q = CH11_OK; set_dirty = 1; set_t = fm1_ms; }   /* (0.10) once: MIDI CH 11 (rec_q was unused) */
     if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
     setup_apply();
     tun_apply();
