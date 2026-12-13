@@ -211,8 +211,10 @@ static uint32_t uni_count(uint32_t part)
 static uint8_t grp_v[NPART][NV];                /* each sound's group: its cards, in spread order */
 static uint32_t grp_n[NPART];
 
+#include "obv_acid.h"                           /* (rei01 0.4) la voz ÁCIDA: la pista A, cuando está prendida */
 static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 {
+    if (!part && ctl_acid_on) { acid_note_on(note, vel); return; }
     const uint8_t *pv = pt[part].p->v;
     uint32_t mode = pv[P_MODE], n, i, legato = 0;
     int32_t det = (pv[P_UNI_DET] * pv[P_UNI_DET]) >> 6, spread = pv[P_SPREAD];
@@ -271,6 +273,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 /* the key (or the arp, the sequencer) let go of a note. In MONO / UNISON a key still held takes over (legato) */
 static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
 {
+    if (!part && ctl_acid_on) { acid_note_off(note); return; }
     const uint8_t *pv = pt[part].p->v;
     uint32_t v, mode = pv[P_MODE];
     if ((mode == M_MONO || mode == M_UNISON) && !from_arp && nheld[part] && pv[P_ARP_MODE] == A_OFF) {
@@ -298,11 +301,13 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
 
 static void voices_release_all(void)
 {
+    acid_all_off();
     uint32_t v;
     for (v = 0; v < NV; v++) vc[v].gate = 0;
 }
 static void voices_release_part(uint32_t part)
 {
+    if (!part) acid_all_off();
     uint32_t v;
     for (v = 0; v < NV; v++)
         if (vc[v].part == part) vc[v].gate = 0;
@@ -859,6 +864,8 @@ static void engine_audio(int32_t *out, uint32_t n)
             act[na++] = (uint8_t)v;
         }
         voices_render(act, na, b);
+        if (!ctl_acid_on) acid_all_off();       /* (apagada con notas sonando: se sueltan) */
+        if (acid_render(bus[0] + 2u * b, CTL)) used |= 1u;
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
@@ -918,6 +925,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         }
         fx_cut();
         kick_cut();
+        acid_cut();
         for (v = 0; v < NV; v++) {              /* las voces, sin release (ya bajaron con la salida) */
             vc[v].gate = 0; vc[v].ae.stage = vc[v].fe.stage = E_IDLE; vc[v].ae.level = vc[v].fe.level = 0;
             vc[v].amp0 = vc[v].amp1 = 0;

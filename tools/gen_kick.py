@@ -19,4 +19,11 @@ def arr(name,a,typ="uint32_t"):
 print("/* (generado por tools/gen_kick.py) */")
 print(arr("KICK_DEC",kdec))
 print(arr("KICK_SWP",pdec))
+ag=[]
+for i in range(256):
+    f=40.0*(400.0**(i/255.0))   # (rei01 0.4) the ACID filter: 40 Hz .. 16 kHz
+    ag.append(min(int(round((1-math.exp(-2*math.pi*f/fs))*32768)),29000))
+print("static const uint16_t ACID_G[256] = {")
+for i in range(0,256,16): print("    "+", ".join(str(x) for x in ag[i:i+16])+",")
+print("};   /* (the ACID ladder's one-pole g, Q15, capped at 0.885) */")
 print("#define KICK_CLK_K %d   /* el CLIC: tau 1,2 ms */"%q30(math.exp(-1/(0.0012*fs))))

@@ -322,9 +322,12 @@ typedef struct {
     uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
     uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp;
 } mixset_t;
-typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; kick_t kick; } psnd_t;
+typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; kick_t kick; acid_t acid; } psnd_t;
+#define PSND_03 ((uint32_t)__builtin_offsetof(psnd_t, acid))   /* (a memory of rei01 0.3: no acid) */
 static kick_t kick_live;                        /* (rei01) the kick as it sounds now (the BOMBO pages edit it) */
 static void kick_apply(void) { uint32_t i; for (i = 0; i < NKB; i++) ctl_kick[i] = kick_live.v[i] & 127u; }
+static acid_t acid_live;                        /* (rei01 0.4) the acid voice as it sounds now (the ACIDO pages edit it) */
+static void acid_apply(void) { uint32_t i; for (i = 0; i < NAB; i++) ctl_acid[i] = acid_live.v[i] & 127u; ctl_acid_on = acid_live.on; }
 static psnd_t psnd[NMEM];                       /* psnd[n]: memory n as saved (magic 0: empty) */
 static psnd_t clip_snd;                         /* MEMORY's COPY */
 static uint32_t mem_used;                       /* bit n: memory n holds something */
@@ -357,6 +360,7 @@ static void snd_capture(psnd_t *s)              /* what plays now (the panel's w
     for (t = 0; t < NTRK; t++) { s->p[t] = live_p[t]; s->prog[t] = (uint8_t)trk_prog[t]; s->edited[t] = (uint8_t)trk_edited[t]; }
     mx_from_set(&s->mx);
     s->kick = kick_live;
+    s->acid = acid_live;
 }
 static void snd_apply(const psnd_t *s)          /* a memory into what plays (playing too: the sounds change under the notes) */
 {
@@ -367,6 +371,8 @@ static void snd_apply(const psnd_t *s)          /* a memory into what plays (pla
     set.prog = set.tprog[0];
     mx_to_set(&s->mx);
     if (s->kick.magic == KICK_MAGIC) { kick_live = s->kick; kick_apply(); }
+    if (s->acid.magic == ACID_MAGIC) acid_live = s->acid; else acid_live.on = 0;   /* (a 0.3 memory: A is the synth) */
+    acid_apply();
     set_dirty = 1; set_t = fm1_ms;
 }
 static int work_dirty(void)                     /* the working copy differs from the memory loaded (or that one is empty) */
@@ -381,7 +387,11 @@ static void mem_read_all(void)                  /* at power-on: the eight memori
     uint32_t n;
     mem_used = 0;
     for (n = 0; n < NMEM; n++) {
-        if (slot_load(n, &psnd[n], sizeof psnd[n], &psnd[n], 0) || psnd[n].magic != MEM_MAGIC) { memset(&psnd[n], 0, sizeof psnd[n]); continue; }
+        if (slot_load(n, &psnd[n], sizeof psnd[n], &psnd[n], 0)) {   /* (0.3's size: without the acid) */
+            memset(&psnd[n], 0, sizeof psnd[n]);
+            if (slot_load(n, &psnd[n], PSND_03, &psnd[n], 0)) psnd[n].magic = 0;
+        }
+        if (psnd[n].magic != MEM_MAGIC) { memset(&psnd[n], 0, sizeof psnd[n]); continue; }
         mem_used |= 1u << n;
     }
 }
@@ -398,6 +408,7 @@ static void snd_init(psnd_t *s)                 /* INIT: the four first sounds (
     }
     s->mx.mute = s->mx.solo = 0;
     kick_preset(&s->kick, 0);                   /* (rei01) TECHNO */
+    acid_preset(&s->acid, 0); s->acid.on = 0;
 }
 
 static void cc_map_init(void)
@@ -627,6 +638,11 @@ static void draw_page(void)
                     k[i].bip = 1;
                 } else fmt_u(k[i].value, v);
             }
+        } else if ((page == PG_ACID || page == PG_ACID2) && !layer) {   /* (rei01 0.4) the acid */
+            uint32_t ap = (page == PG_ACID2 ? 4u : 0u) + i, v = acid_live.v[ap];
+            k[i].label = ACID_LABEL[ap];
+            k[i].present = 1; k[i].v = v; k[i].max = 127;
+            if (ap == AB_WAVE) scat(k[i].value, v >= 64u ? "CUADRADA" : "SIERRA"); else fmt_u(k[i].value, v);
         } else if (page == PG_DRIVE && !layer) {   /* (VIBE) the drive send's effect */
             static const char *const DL[4] = {"TYPE", "DRIVE", "TONE", "MIX"};
             k[i].label = DL[i];
@@ -678,7 +694,7 @@ static void draw_page(void)
             scat(cpu, set.sync_int % NSYNC == 1u ? " INT" : ctl_ext_quarter ? " CLK" : SYNC_TAG[set.sync_int % NSYNC]);
             static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
             scale_title(sct);
-            ui_page(t, k, page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : page == PG_SETUP && !layer ? setup_title() : (page == PG_KICK || page == PG_KICK2) && !layer ? KICK_PRE_NAME[kick_live.preset % NKPRE] : 0);
+            ui_page(t, k, page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : page == PG_SETUP && !layer ? setup_title() : (page == PG_KICK || page == PG_KICK2) && !layer ? KICK_PRE_NAME[kick_live.preset % NKPRE] : (page == PG_ACID || page == PG_ACID2) && !layer ? (acid_live.on ? ACID_PRE_NAME[acid_live.preset % NAPRE] : "OFF: SELECT") : 0);
         }
     }
 }
@@ -1072,6 +1088,10 @@ static void midi_in(uint32_t notes_only)
             if (d1 == 7u) ctl_cc7 = d2;
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
             else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; ctl_cut |= d1 == 120u; chord_clear(); }   /* (rei01 0.2) 120 = seco */
+            else if (acid_live.on && (d1 == 74u || d1 == 71u || d1 == 73u || d1 == 72u)) {   /* (rei01 0.4) the SMK's faders 1-4: the acid's */
+                uint32_t ap = d1 == 74u ? AB_CUT : d1 == 71u ? AB_RESO : d1 == 73u ? AB_ENV : AB_DEC;
+                acid_live.v[ap] = d2; acid_apply(); dirty_page = 1;
+            }
             else if (cc_map[d1]) {
                 uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;   /* (3.7: the wheel's destination) */
                 set_param(p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
@@ -1172,6 +1192,7 @@ static void app_main(void)
     mix_apply();
     if (set.pat >= NMEM) set.pat = 0;
     kick_preset(&kick_live, 0); kick_apply();   /* (rei01) the factory kick, until a memory brings its own */
+    acid_preset(&acid_live, 0); acid_apply();   /* (rei01 0.4) off until switched on */
     mem_read_all();                             /* (rei01 0.3) the eight memories; the one loaded last plays */
     if (mem_used >> set.pat & 1u) { snd_apply(&psnd[set.pat]); set_dirty = 0; }
     slot_sel = set.pat;
@@ -1255,7 +1276,10 @@ static void app_main(void)
                 dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu;
             }
         }
-        if (b & (1u << BTN_SEQ)) np = cycle_page(PG_KICK, 2);   /* (rei01 0.3, Rei's 11A) the kick */
+        if (b & (1u << BTN_SEQ)) np = cycle_page(PG_KICK, 4);   /* (rei01: BOMBO, BOMBO 2, ACIDO, ACIDO 2) */
+        if (b & (1u << BTN_SEL) && (page == PG_ACID || page == PG_ACID2) && !layer) {   /* SELECT pressed: A = ACID / synth */
+            acid_live.on ^= 1u; acid_apply(); say(acid_live.on ? "A: ACIDO" : "A: SINTE"); dirty_page = dirty_hdr = 1;
+        }
         if (b & (1u << BTN_EDIT)) np = cycle_page(PG_OSC1, 6);
         if (b & (1u << BTN_ENV)) np = cycle_page(PG_FENV, 2);
         if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 3);
@@ -1294,6 +1318,9 @@ static void app_main(void)
             dirty_page = dirty_steps = 1;
         } else if (e && (page == PG_KICK || page == PG_KICK2) && !layer) {   /* (rei01) BOMBO: PRESETS = the factory kick */
             kick_preset(&kick_live, (uint32_t)((int32_t)kick_live.preset + e + (int32_t)NKPRE * 4) % NKPRE); kick_apply();
+            dirty_page = 1;
+        } else if (e && (page == PG_ACID || page == PG_ACID2) && !layer) {   /* (rei01 0.4) ACIDO: PRESETS = a factory acid, and on */
+            acid_preset(&acid_live, (uint32_t)((int32_t)acid_live.preset + e + (int32_t)NAPRE * 4) % NAPRE); acid_live.on = 1; acid_apply();
             dirty_page = 1;
         } else if (e) {                         /* the chosen track's sound */
             trk_load(seq_trk, (uint32_t)((int32_t)trk_prog[seq_trk % NTRK] + e + (int32_t)NPROG * 4) % NPROG);
@@ -1344,6 +1371,9 @@ static void app_main(void)
             } else if (page == PG_KICK || page == PG_KICK2) {   /* (rei01) the kick */
                 uint32_t kp = (page == PG_KICK2 ? 4u : 0u) + k;
                 if (kp < NKB) { kick_live.v[kp] = (uint8_t)clampi((int32_t)kick_live.v[kp] + e * 2, 0, 127); kick_apply(); }
+            } else if (page == PG_ACID || page == PG_ACID2) {   /* (rei01 0.4) the acid */
+                uint32_t ap = (page == PG_ACID2 ? 4u : 0u) + k;
+                acid_live.v[ap] = (uint8_t)clampi((int32_t)acid_live.v[ap] + e * 2, 0, 127); acid_apply();
             } else if (page == PG_DRIVE) {      /* (VIBE) TYPE, DRIVE, TONE, MIX */
                 if (k == 0) set.dv_type = (uint8_t)clampi((int32_t)(set.dv_type % NDV) + (e > 0 ? 1 : -1), 0, NDV - 1);
                 else { uint8_t *v = k == 1 ? &set.dv_amt : k == 2 ? &set.dv_tone : &set.dv_mix; *v = (uint8_t)clampi((int32_t)*v + e * 2, 0, 127); }
@@ -1405,7 +1435,7 @@ static void app_main(void)
             fm1_led_key(BTN_OCT_UP, lit >> 30 & 1u);
             fm1_led_key(BTN_REC, 0);
         }
-        fm1_led_key(BTN_SEQ, page == PG_KICK || page == PG_KICK2);
+        fm1_led_key(BTN_SEQ, page >= PG_KICK && page <= PG_ACID2);
         fm1_led_key(BTN_HOME, page == PG_PERFORM);
         fm1_led_key(BTN_EDIT, page >= PG_OSC1 && page <= PG_FILTER2);
         fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
