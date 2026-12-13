@@ -923,6 +923,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         if (pk > ui_trk_peak[p]) ui_trk_peak[p] = pk;
         }
     }
+    kick_render(out, snd_d, snd_r, n);          /* (rei01) el BOMBO, a la mezcla y a sus envíos */
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
         int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
@@ -955,6 +956,7 @@ static void engine_audio(int32_t *out, uint32_t n)
             out[2u * i + 1u] = (int32_t)(((int64_t)out[2u * i + 1u] * g) >> 15);
         }
         fx_cut();
+        kick_cut();
         for (v = 0; v < NV; v++) {              /* las voces, sin release (ya bajaron con la salida) */
             vc[v].gate = 0; vc[v].ae.stage = vc[v].fe.stage = E_IDLE; vc[v].ae.level = vc[v].fe.level = 0;
             vc[v].amp0 = vc[v].amp1 = 0;

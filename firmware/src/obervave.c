@@ -29,6 +29,7 @@ static void clk_tick(uint32_t now);
 #include "obv_dsp.h"
 #include "obv_params.h"
 #include "obv_fx.h"
+#include "obv_kick.h"                            /* (rei01) el BOMBO: canal 10 */
 #include "obv_engine.h"
 #include "obv_seq.h"
 #include "obv_patches.h"
@@ -406,10 +407,20 @@ typedef struct {
     uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
     uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp;
 } mixset_t;
-typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; } psnd_t;
+typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; kick_t kick; } psnd_t;   /* (rei01: + el bombo) */
+#define PSND_OLD ((uint32_t)__builtin_offsetof(psnd_t, kick))   /* (una memoria de OberVave 3.9: sin bombo) */
+static kick_t kick_live;                        /* (rei01) el bombo como suena ahora (la página BOMBO lo edita) */
+static void kick_apply(void) { uint32_t i; for (i = 0; i < NKB; i++) ctl_kick[i] = kick_live.v[i] & 127u; }
 static psnd_t psnd[NPAT], psnd_tmp;              /* psnd[n]: slot n's set as saved (or, never saved, as it was first played) */
 static psnd_t clip_snd;                         /* MEMORY's COPY: the sounds and mix (the steps in clip_pat) */
 static pattern_t clip_pat __attribute__((section(".pool")));
+static int slot_get(uint32_t n, pattern_t *p, psnd_t *s)   /* (rei01) una memoria; si es de antes del bombo, sin él */
+{
+    if (!slot_load(n, p, sizeof *p, s, sizeof *s)) return 0;
+    if (slot_load(n, p, sizeof *p, s, PSND_OLD)) return -1;
+    s->kick.magic = 0;
+    return 0;
+}
 static int bytes_same(const void *a, const void *b, uint32_t n) { const uint8_t *x = a, *y = b; while (n--) if (*x++ != *y++) return 0; return 1; }
 static void mx_from_set(mixset_t *m)
 {
@@ -458,6 +469,7 @@ static void snd_capture(uint32_t n)             /* what plays now into pattern n
     s->magic = PSN2_MAGIC;
     for (t = 0; t < NTRK; t++) { s->p[t] = live_p[t]; s->prog[t] = (uint8_t)trk_prog[t]; s->edited[t] = (uint8_t)trk_edited[t]; }
     mx_from_set(&s->mx);
+    s->kick = kick_live;
 }
 static void snd_target(uint32_t n, patch_t *out)   /* pattern n's four sounds (its effects in track A's, where the engine reads them) */
 {
@@ -474,6 +486,7 @@ static void snd_meta(uint32_t n)                /* pattern n's program numbers a
     for (t = 0; t < NTRK; t++) { trk_prog[t] = s->prog[t] % NPROG; trk_edited[t] = s->edited[t]; set.tprog[t] = (uint8_t)trk_prog[t]; }
     set.prog = set.tprog[0];
     mx_to_set(&s->mx);
+    if (s->kick.magic == KICK_MAGIC) { kick_live = s->kick; kick_apply(); }   /* (rei01: una memoria vieja deja el bombo) */
     set_dirty = 1; set_t = fm1_ms;
 }
 static int patch_same(const patch_t *a, const patch_t *b, uint32_t t)   /* (what the pattern's knob lanes play is no change) */
@@ -495,6 +508,7 @@ static int snd_changed(uint32_t n)              /* the sounds and the mix now di
     for (t = 0; t < NTRK; t++)
         if (s->prog[t] != trk_prog[t] || s->edited[t] != trk_edited[t] || !patch_same(&s->p[t], &live_p[t], t)) return 1;
     mx_from_set(&now);
+    if (s->kick.magic == KICK_MAGIC && !bytes_same(&s->kick, &kick_live, sizeof kick_live)) return 1;
     return !bytes_same(&s->mx, &now, sizeof now);
 }
 
@@ -542,6 +556,7 @@ static int pat_from_v1(uint32_t n, pattern_t *p)
         s->mx.cho[1] = s->mx.dly[1] = s->mx.rev[1] = (uint8_t)(bp ? 127u - bdry : 127u);
         s->mx.mute = (uint8_t)((o.trk[0].mute ? 1u : 0u) | (o.trk[1].mute ? 2u : 0u));
         s->mx.solo = 0;
+        s->kick.magic = 0;
     }
     return 0;
 }
@@ -550,7 +565,7 @@ static void pat_fetch(uint32_t n, pattern_t *p)   /* pattern n: its slot, else 1
 {
     n %= NPAT;
     if (pend_slot == n + 1u) { if (p != &pat_old) *p = pat_old; return; }   /* (saved, not written yet: that) */
-    if (!slot_load(n, p, sizeof *p, &psnd_tmp, sizeof psnd_tmp) && p->magic == PAT_MAGIC) {
+    if (!slot_get(n, p, &psnd_tmp) && p->magic == PAT_MAGIC) {
         if (p->auto_magic != AUTO_MAGIC) auto_init(p);
         return;
     }
@@ -588,6 +603,7 @@ static void work_put(const pattern_t *p, const psnd_t *s)
         for (i = 0; i < NFXP; i++) live_p[0].v[P_CHO_RATE + i] = s->mx.fx[i];
         set.prog = set.tprog[0];
         mx_to_set(&s->mx);
+        if (s->kick.magic == KICK_MAGIC) { kick_live = s->kick; kick_apply(); }
         set_dirty = 1; set_t = fm1_ms;
     }
     memset(seq_cur, 0, sizeof seq_cur); memset(seq_pg, 0, sizeof seq_pg);
@@ -606,6 +622,7 @@ static void snd_init(psnd_t *s)                 /* INIT: the four first sounds (
         s->mx.cho[t] = s->mx.dly[t] = s->mx.rev[t] = t ? 0 : 127;
     }
     s->mx.mute = s->mx.solo = 0;
+    kick_preset(&s->kick, 0);                   /* (rei01) TECHNO */
 }
 
 static void seq_cursor_set(uint32_t t, uint32_t n)   /* the cursor, and the roll's 16 with it */
@@ -1068,6 +1085,18 @@ static void draw_page(void)
                 k[i].v = pn + 64; k[i].max = 128; k[i].bip = 1;
             } else { const uint8_t *sv = mix_row == 2u ? set.mix_cho : mix_row == 3u ? set.mix_dly : mix_row == 5u ? set.mix_drv : set.mix_rev;
                      fmt_u(k[i].value, ((uint32_t)sv[t] * 100u + 63u) / 127u); scat(k[i].value, "%"); k[i].v = sv[t]; k[i].max = 127; }
+        } else if ((page == PG_KICK || page == PG_KICK2) && !layer) {   /* (rei01) el BOMBO */
+            uint32_t kp = (page == PG_KICK2 ? 4u : 0u) + i;
+            if (kp < NKB) {
+                uint32_t v = kick_live.v[kp];
+                k[i].label = KICK_LABEL[kp];
+                k[i].present = 1; k[i].v = v; k[i].max = 127;
+                if (kp == KB_TONO) {            /* semitonos, con un decimal */
+                    int32_t d = ((int32_t)v - 64) * 24 * 10 / 256;
+                    if (!d) scat(k[i].value, "0"); else { scat(k[i].value, d < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(d < 0 ? -d : d) / 10u); scat(k[i].value, "."); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(d < 0 ? -d : d) % 10u); }
+                    k[i].bip = 1;
+                } else fmt_u(k[i].value, v);
+            }
         } else if (page == PG_DRIVE && !layer) {   /* (VIBE) the drive send's effect */
             static const char *const DL[4] = {"TYPE", "DRIVE", "TONE", "MIX"};
             k[i].label = DL[i];
@@ -1133,7 +1162,7 @@ static void draw_page(void)
             scat(cpu, set.sync_int % NSYNC == 1u ? " INT" : ctl_ext_quarter ? " CLK" : SYNC_TAG[set.sync_int % NSYNC]);
             static char sct[24];                /* (3.6) the SCALE page: the key and the scale */
             scale_title(sct);
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : page == PG_SETUP && !layer ? setup_title() : 0);
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_SCALE && !layer ? sct : page == PG_SETUP && !layer ? setup_title() : (page == PG_KICK || page == PG_KICK2) && !layer ? KICK_PRE_NAME[kick_live.preset % NKPRE] : 0);
         }
     }
 }
@@ -1449,7 +1478,7 @@ static void slot_lens_read(void)
     pat_used = 0;
     for (i = 0; i < NPAT; i++) {
         psnd[i].magic = 0;
-        if (!slot_load(i, &undo_pat, sizeof undo_pat, &psnd[i], sizeof psnd[i]) && undo_pat.magic == PAT_MAGIC) {
+        if (!slot_get(i, &undo_pat, &psnd[i]) && undo_pat.magic == PAT_MAGIC) {
             if (psnd[i].magic != PSN2_MAGIC) psnd[i].magic = 0;
         } else {
             psnd[i].magic = 0;
@@ -2181,6 +2210,13 @@ static void midi_in(uint32_t notes_only)
         if (st == 0xF8u) continue;          /* (counted as it came in: midi_rt) */
         if (st == 0xFAu || st == 0xFBu || st == 0xFCu) { dirty_tags = dirty_steps = 1; continue; }
         if (st >= 0xF0u) continue;
+        if (ch == KICK_CH) {                    /* (rei01) el BOMBO: la nota da la altura, CC 7 su volumen, 120/123 todo */
+            if (kind == 0x90u && d2) kick_hit(d1, d2);
+            else if (kind == 0xB0u && d1 == 7u) ctl_kick_vol = d2;
+            else if (kind == 0xC0u) { kick_preset(&kick_live, d1); kick_apply(); dirty_page = 1; }   /* el bombo de fábrica 1-8 */
+            else if (kind == 0xB0u && (d1 == 120u || d1 == 123u)) { ctl_panic = 1; ctl_cut |= d1 == 120u; }
+            continue;
+        }
         if (set.midi_ch && ch > set.midi_ch && ch < set.midi_ch + NTRK) {   /* the next three channels: tracks B-D */
             uint32_t t = ch - set.midi_ch;
             if (kind == 0x90u && d2) note_event_p(t, 1, d1, d2);
@@ -2390,6 +2426,7 @@ static void app_main(void)
     }
     mix_apply();
     if (set.pat >= NPAT) set.pat = 0;
+    kick_preset(&kick_live, 0); kick_apply();   /* (rei01) el bombo de fábrica, hasta que una memoria traiga el suyo */
     slot_lens_read();                           /* (every pattern's sounds; 1.5's patterns converted) */
     load_pattern(set.pat);
     slot_sel = set.pat;
@@ -2593,6 +2630,9 @@ static void app_main(void)
         if ((e = link_enc_take(ENC_PRESETS)) != 0 && is_seq_page(page) && seq_view == SV_SLOTS && !layer) {   /* MEMORY: PRESETS = the slot */
             mem_turn(e, 0);
             dirty_page = dirty_steps = 1;
+        } else if (e && (page == PG_KICK || page == PG_KICK2) && !layer) {   /* (rei01) BOMBO: PRESETS = el bombo de fábrica */
+            kick_preset(&kick_live, (uint32_t)((int32_t)kick_live.preset + e + (int32_t)NKPRE * 4) % NKPRE); kick_apply();
+            dirty_page = 1;
         } else if (e) {                         /* the chosen track's sound */
             trk_load(seq_trk, (uint32_t)((int32_t)trk_prog[seq_trk % NTRK] + e + (int32_t)NPROG * 4) % NPROG);
             dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1;
@@ -2643,6 +2683,9 @@ static void app_main(void)
                 else { uint8_t *sv = mix_row == 2u ? set.mix_cho : mix_row == 3u ? set.mix_dly : mix_row == 5u ? set.mix_drv : set.mix_rev; sv[k] = (uint8_t)clampi((int32_t)sv[k] + e * 2, 0, 127); }
                 mix_apply(); set_dirty = 1; set_t = fm1_ms;
                 dirty_steps = 1;
+            } else if ((page == PG_KICK || page == PG_KICK2) && !layer) {   /* (rei01) el BOMBO */
+                uint32_t kp = (page == PG_KICK2 ? 4u : 0u) + k;
+                if (kp < NKB) { kick_live.v[kp] = (uint8_t)clampi((int32_t)kick_live.v[kp] + e * 2, 0, 127); kick_apply(); }
             } else if (page == PG_DRIVE && !layer) {   /* (VIBE) TYPE, DRIVE, TONE, MIX */
                 if (k == 0) set.dv_type = (uint8_t)clampi((int32_t)(set.dv_type % NDV) + (e > 0 ? 1 : -1), 0, NDV - 1);
                 else { uint8_t *v = k == 1 ? &set.dv_amt : k == 2 ? &set.dv_tone : &set.dv_mix; *v = (uint8_t)clampi((int32_t)*v + e * 2, 0, 127); }
