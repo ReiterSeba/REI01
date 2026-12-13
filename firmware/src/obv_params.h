@@ -19,6 +19,7 @@ enum {
     P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX,
     P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX,
     P_REV_SIZE, P_REV_DAMP, P_REV_PRE, P_REV_MIX,
+    P_ENV_POS,                                  /* (rei01 0.6) the filter envelope on the wavetable position */
     NPARAM
 };
 #define PATCH_NAME 10u
@@ -46,11 +47,11 @@ typedef struct {
     uint8_t max, def, kind, cc;                 /* cc: a fixed MIDI CC, 0 = taken from 20 up in table order */
 } pdef_t;
 static const pdef_t PDEF[NPARAM] = {
-    [P_O1_WAVE] = {"WAVE", 7, W_SAW, K_WAVE, 0},
+    [P_O1_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
     [P_O1_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O1_LVL] = {"LEVEL", 127, 110, K_NUM, 0},
     [P_NOISE] = {"NOISE", 127, 0, K_NUM, 0},
-    [P_O2_WAVE] = {"WAVE", 7, W_SAW, K_WAVE, 0},
+    [P_O2_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
     [P_O2_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O2_LVL] = {"LEVEL", 127, 100, K_NUM, 0},
     [P_O2_SEMI] = {"SEMI", 48, 24, K_SEMI, 0},
@@ -109,9 +110,10 @@ static const pdef_t PDEF[NPARAM] = {
     [P_REV_DAMP] = {"DAMP", 127, 60, K_NUM, 0},
     [P_REV_PRE] = {"PRE-DLY", 127, 20, K_NUM, 0},
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
+    [P_ENV_POS] = {"ENV>POS", 127, 64, K_BIP, 0},
 };
 
-static const char *const WAVE_NAME[8] = {"OFF", "SAW", "PULSE", "SAW+PLS", "OSCURA", "DIGITAL", "INDUSTR", "CORAL"};   /* (rei01 0.5) 4-7 = wavetables */
+static const char *const WAVE_NAME[9] = {"OFF", "SAW", "PULSE", "SAW+PLS", "OSCURA", "DIGITAL", "INDUSTR", "CORAL", "PROPIA"};   /* (rei01 0.5) 4-7 = wavetables, (0.6) 8 = the user's */
 static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM"};
 static const char *const MODE_NAME[4] = {"POLY", "DUAL", "UNISON", "MONO"};
 static const char *const LSHAPE_NAME[6] = {"TRI", "SAW", "RAMP", "SQUARE", "S&H", "RANDOM"};
@@ -141,7 +143,7 @@ static const page_t PAGE[NPAGE] = {
     [PG_AENV] = {"AMP ENV", {P_AA, P_AD, P_AS, P_AR}},
     [PG_LFO] = {"LFO", {P_LFO_SHAPE, P_LFO_RATE, P_LFO_DELAY, P_LFO_PHASE}},
     [PG_LFODEST] = {"LFO DEST", {P_LFO_PITCH, P_LFO_PWM, P_LFO_FLT, P_LFO_AMP}},
-    [PG_LFO2] = {"LFO +", {P_LFO_PITCH_TO, P_LFO_PWM_TO, -1, -1}},
+    [PG_LFO2] = {"LFO +", {P_LFO_PITCH_TO, P_LFO_PWM_TO, P_ENV_POS, -1}},
     [PG_VOICE] = {"VOICE", {P_MODE, P_UNI_N, P_UNI_DET, P_GLIDE}},
     [PG_OUTPUT] = {"OUTPUT", {P_VINTAGE, P_SPREAD, P_BEND, P_VOLUME}},
     [PG_ARP] = {"ARP", {P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE}},

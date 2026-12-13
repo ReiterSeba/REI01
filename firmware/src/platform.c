@@ -136,7 +136,11 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #define SLOTS_AT 0x00099000u                    /* (3.0) the patterns of four tracks: NBLOB slots of SLOT_SECT sectors, after the
                                                  * programs in FL_DATA (0x99000..0xB8FFF) */
 #define SLOT_SECT 4u
+#define WTU_AT 0x000B9000u                      /* (rei01 0.6) the user's wavetable: a header sector, then 8 of table (to 0xC1FFF) */
+#define WTU_SECT 9u
+#define WTU_MAGIC 0x31555457u                   /* "WTU1", written last by the page */
 #define FL_RANGE_OK(off, n) (FL_IN(off, n, FL_OTA_LO, FL_OTA_HI) || FL_IN(off, n, SETTINGS_AT, SETTINGS_AT + 0x1000u) || \
+                             FL_IN(off, n, WTU_AT, WTU_AT + WTU_SECT * 0x1000u) || \
                              FL_IN(off, n, BLOBS_AT, BLOBS_AT + NBLOB * 0x1000u) || FL_IN(off, n, PSECT_AT, PSECT_AT + NPSECT * 0x1000u) || \
                              FL_IN(off, n, SLOTS_AT, SLOTS_AT + NBLOB * SLOT_SECT * 0x1000u))
 #endif

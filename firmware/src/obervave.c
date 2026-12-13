@@ -103,7 +103,13 @@ typedef struct {                                /* SET_VERSION 2 (1.4.3 and befo
 static uint32_t set_dirty, set_t;
 /* the user's programs: PS_N to a flash sector (psect_load / psect_save), all of them in RAM */
 #define PS_N 50u
-#define PS_TAG 0x50564F42u                      /* "BOVP" */
+#define PS_TAG 0x36564F42u                      /* "BOV6" (rei01 0.6: ENV>POS before the name) */
+#define PS_TAG_05 0x50564F42u                   /* "BOVP": the name one byte earlier */
+static void patch_06(patch_t *p)                /* (rei01 0.6) a patch saved before ENV>POS: the name moves up one byte */
+{
+    memmove(p->v + NPARAM, p->v + NPARAM - 1u, PATCH_NAME);
+    p->v[P_ENV_POS] = 64;
+}
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
 _Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
 _Static_assert(NPSECT * PS_N >= NPROG, "too few program sectors");
@@ -316,7 +322,8 @@ static void mix_apply(void)
  * numbers, the mixer (level, pan, the four sends, mute, solo), the effects, DRIVE, MASTER and the kick, one flash slot
  * each (platform.c's slot_load / slot_save), all eight in RAM. A new format (REI1): OberVave's patterns are not read
  * (Rei 2026-12-13: the memories start empty) */
-#define MEM_MAGIC 0x31494552u                   /* "REI1" */
+#define MEM_MAGIC 0x32494552u                   /* "REI2" (0.6) */
+#define MEM_MAGIC_05 0x31494552u                /* "REI1": patches before ENV>POS */
 #define NMEM NBLOB
 typedef struct {
     uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
@@ -391,6 +398,7 @@ static void mem_read_all(void)                  /* at power-on: the eight memori
             memset(&psnd[n], 0, sizeof psnd[n]);
             if (slot_load(n, &psnd[n], PSND_03, &psnd[n], 0)) psnd[n].magic = 0;
         }
+        if (psnd[n].magic == MEM_MAGIC_05) { uint32_t t; for (t = 0; t < NTRK; t++) patch_06(&psnd[n].p[t]); psnd[n].magic = MEM_MAGIC; }
         if (psnd[n].magic != MEM_MAGIC) { memset(&psnd[n], 0, sizeof psnd[n]); continue; }
         mem_used |= 1u << n;
     }
@@ -513,7 +521,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     switch (PDEF[p].kind) {
     case K_BIP: if (v < 64u) { scat(s, "-"); fmt_u(t, 64u - v); } else { scat(s, v > 64u ? "+" : ""); fmt_u(t, v - 64u); } scat(s, t); break;
     case K_ONOFF: scat(s, v ? "ON" : "OFF"); break;
-    case K_WAVE: scat(s, WAVE_NAME[v & 7u]); break;
+    case K_WAVE: scat(s, WAVE_NAME[v > 8u ? 8u : v]); break;
     case K_FTYPE: scat(s, FTYPE_NAME[v % NFTYPE]); break;
     case K_MODE: scat(s, MODE_NAME[v & 3u]); break;
     case K_LSHAPE: scat(s, LSHAPE_NAME[v % 6u]); break;
@@ -1137,11 +1145,17 @@ static void app_main(void)
     cc_map_init();
     {
         uint32_t n;
-        for (n = 0; n < NPSECT; n++)
-            if (psect_load(n, &psect[n], sizeof psect[n]) || psect[n].tag != PS_TAG) {
+        for (n = 0; n < NPSECT; n++) {
+            if (!psect_load(n, &psect[n], sizeof psect[n]) && psect[n].tag == PS_TAG_05) {
+                uint32_t i;
+                for (i = 0; i < PS_N; i++) if (psect[n].used[i]) patch_06(&psect[n].p[i]);
+                psect[n].tag = PS_TAG;
+            }
+            if (psect[n].tag != PS_TAG) {
                 memset(&psect[n], 0, sizeof psect[n]);
                 psect[n].tag = PS_TAG;
             }
+        }
         set.version = 0;
         if ((settings_load(&set, sizeof set) && settings_load(&set, SET_SIZE_36) && settings_load(&set, SET_SIZE_35)) || set.version != SET_VERSION) {   /* (3.5's: grown since) */
             static set_v2_t old __attribute__((section(".pool")));
@@ -1195,6 +1209,10 @@ static void app_main(void)
     if (set.pat >= NMEM) set.pat = 0;
     kick_preset(&kick_live, 0); kick_apply();   /* (rei01) the factory kick, until a memory brings its own */
     acid_preset(&acid_live, 0); acid_apply();   /* (rei01 0.4) off until switched on */
+    memcpy(wt_user, WT[0], sizeof wt_user);     /* (rei01 0.6) PROPIA before one is loaded: OSCURA */
+#ifndef OBV_HOST
+    { uint32_t m = 0; if (flash_ok && !st_read(WTU_AT, &m, 4u) && m == WTU_MAGIC) st_read(WTU_AT + 0x1000u, wt_user, sizeof wt_user); }
+#endif
     mem_read_all();                             /* (rei01 0.3) the eight memories; the one loaded last plays */
     if (mem_used >> set.pat & 1u) { snd_apply(&psnd[set.pat]); set_dirty = 0; }
     slot_sel = set.pat;

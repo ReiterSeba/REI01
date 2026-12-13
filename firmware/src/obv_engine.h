@@ -213,6 +213,7 @@ static uint32_t grp_n[NPART];
 
 #include "obv_acid.h"
 #include "obv_wt_tables.h"
+static int16_t wt_user[WT_MIPS][WT_F][WT_N] __attribute__((section(".pool")));   /* (rei01 0.6) PROPIA: from the flash at boot */
 /* (rei01 0.5) a wavetable oscillator: WAVE 4-7 = table 0-3, pw = the position (PW and the LFO's PWM move it).
  * The mip by pitch keeps it alias free; linear between samples and between frames. No delay (osc_step's is one
  * sample: shortcut: osc 1 and 2 one sample apart when one is WT, inaudible). */
@@ -220,7 +221,8 @@ static inline __attribute__((always_inline)) int32_t wt_step(osc_t *o, uint32_t 
 {
     uint32_t ph = o->ph + inc, m = inc < 24000000u ? 0u : inc < 97000000u ? 1u : inc < 390000000u ? 2u : 3u;
     uint32_t f = pw >> 28, ff = (pw >> 12) & 0xFFFFu, i = ph >> 24, j = (i + 1u) & 255u, fi = (ph >> 8) & 0xFFFFu;
-    const int16_t *a = WT[w - 4u][m][f], *b = WT[w - 4u][m][f < WT_F - 1u ? f + 1u : f];
+    const int16_t (*t)[WT_F][WT_N] = w > 7u ? wt_user : WT[w - 4u];
+    const int16_t *a = t[m][f], *b = t[m][f < WT_F - 1u ? f + 1u : f];
     int32_t sa, sb;
     if (reset_t >= 0) ph = (inc >> 15) * (uint32_t)reset_t;
     sa = a[i] + (int32_t)(((int64_t)(a[j] - a[i]) * fi) >> 16);
@@ -674,8 +676,9 @@ static void voice_block(voice_t *v, uint32_t card)
     v->inc1 = pitch_inc(p1);
     v->inc2 = pitch_inc(p2);
     tmp = (lfo * g->lfo_pwd);
-    v->pw1 = pw_mod(g->pw1_base, pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0);
-    v->pw2 = pw_mod(g->pw2_base, pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0);
+    a = fenv * ((int32_t)pv[P_ENV_POS] - 64) * 8;   /* (rei01 0.6) ENV>POS: +-the whole table at the ends */
+    v->pw1 = pw_mod(g->pw1_base, (pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0) + a);
+    v->pw2 = pw_mod(g->pw2_base, (pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0) + a);
     /* cutoff, Q8 semitones */
     cut = g->cut_sm + 8 * 256 + ((fenv * g->fenv_amt * 390) >> 15)
         + ((int32_t)v->note - 60) * g->keytrk * 2 + (((int32_t)v->vel - 64) * g->velflt >> 1)
