@@ -42,7 +42,6 @@ static void app_audio(int32_t *out, uint32_t n)
 {
 #ifndef OBV_HOST
     uint32_t t0 = fm1_ticks();
-    ck_t0 = t0;
 #endif
     engine_audio(out, n);
 #ifndef OBV_HOST
