@@ -49,12 +49,6 @@ static volatile uint8_t ctl_mix_cho[NPART] = {127, 127, 127, 127}, ctl_mix_dly[N
 static volatile int8_t ctl_mix_pan[NPART];
 static volatile uint8_t ctl_mix_drv[NPART];   /* (VIBE) the 4th send: DRIVE */
 static volatile uint32_t ctl_mix_off;           /* bit t: track t silent (muted, or another one soloed) */
-/* the next pattern's mixer, drive and master, prepared by the main loop with the pattern (pat_q), taken by the ISR on
- * the downbeat it swaps the pattern in: the mix changes with the first note, not a frame later */
-typedef struct { uint8_t lvl[NPART], cho[NPART], dly[NPART], rev[NPART], drv[NPART]; int8_t pan[NPART]; uint32_t off;
-                 uint8_t dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp; } mxq_t;
-static mxq_t mx_q;
-static volatile uint32_t ctl_mx_swap;
 static voice_t vc[NV];
 static uint32_t vseq, rr;                       /* allocation counter, round-robin pointer */
 
@@ -87,8 +81,6 @@ static int32_t tun16[128];                      /* (3.6) TUNING: each key's offs
 static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;   /* MIDI clock: frames per quarter, 0 = none */
 static volatile uint32_t ctl_ext_lock, ctl_ext_beats;   /* the transport came from the clock's START (its phase is locked
                                                  * on), and the master's quarters counted since (24 clocks each) */
-static volatile uint32_t ctl_clk_out;           /* (3.7) MIDI clock, start and stop go out (obv_seq.h) */
-static uint32_t ck_t0 __attribute__((unused)), ck_off;   /* this audio half's start (timer ticks) and the block's frame in it */
 static volatile uint32_t ctl_arp_restart, ctl_panic;
 static volatile uint32_t ctl_cut;                /* (rei01 0.2) PÁNICO SECO: CC 120, todo el sonido fuera en un bloque */
 
@@ -318,41 +310,12 @@ static void voices_release_part(uint32_t part)
 
 static int seq_phase(uint32_t *ph);             /* the sequencer (its file): running, and where in the beat (frames) */
 static int seq_starting(void);                  /* the transport starts (or starts over) in this block */
-static void seq_tick(void);                     /* the step sequencer (obv_seq.h): per block, after the arp */
-
-/* the click (main: ctl_click on / off) and a one-bar count-in before a recording (main: ctl_count) */
-static volatile uint32_t ctl_click, ctl_count, ui_seq_count;
-static int32_t click_amp;
-static uint32_t click_ph, click_inc;
-static void click_start(uint32_t accent)        /* beat 1 higher and louder */
-{
-    click_amp = accent ? 9000 : 6000;
-    click_ph = 0;
-    click_inc = accent ? 233739600u : 155826400u;   /* 2400 / 1600 Hz in 2^32 / 44100 steps */
-}
+static void seq_tick(void);                     /* (rei01) el transporte (obv_transport.h): por bloque, después del arp */
 
 /* ---- the arpeggiators (per block, 0.36 ms steps): one per sound, each on its own keys and its own ARP settings */
 typedef struct { uint32_t cnt, period, gate_at, pos, dir, sounding, note, was_on; } arp_t;
 static arp_t arp[NPART];
 
-/* ISR -> main loop: the notes the arps play (REC records them, not the keys that feed them), each with the key's
- * velocity and where its track was when it played (step * 256 + how far into it): REC puts it exactly there, however
- * late the main loop takes it */
-#define AQ 64u
-typedef struct { uint8_t on, note, part, vel; uint32_t q8; } arpev_t;
-static arpev_t arp_q[AQ];
-static volatile uint32_t arp_qw, arp_qr;
-static uint32_t seq_q8_now(uint32_t t);         /* (obv_seq.h) where track t is in this block, 0xFFFFFFFF: not running */
-static void arp_post(uint32_t p, uint32_t on, uint32_t note, uint32_t vel)
-{
-    arpev_t *e;
-    if (arp_qw - arp_qr >= AQ) return;
-    e = &arp_q[arp_qw % AQ];
-    e->on = (uint8_t)on; e->note = (uint8_t)note; e->part = (uint8_t)p; e->vel = (uint8_t)vel;
-    e->q8 = seq_q8_now(p);
-    RING_PUBLISH();
-    arp_qw++;
-}
 
 static volatile uint32_t eng_t;                 /* frames the engine has made (the MIDI clock is measured in them) */
 
@@ -372,7 +335,7 @@ static uint32_t quarter_len(void) { return seq_q ? seq_q : tempo_quarter(); }
 static void arp_stop_note(uint32_t p)
 {
     arp_t *a = &arp[p];
-    if (a->sounding) { voice_release(p, a->note, 1); a->sounding = 0; arp_post(p, 0, a->note, 0); }
+    if (a->sounding) { voice_release(p, a->note, 1); a->sounding = 0; }
 }
 
 static void arp_step(uint32_t p)
@@ -405,7 +368,6 @@ static void arp_step(uint32_t p)
     for (i = 0; i < n; i++)                     /* the velocity of that key */
         if (held[p][i].note == sorted[idx]) break;
     voice_trigger(p, a->note, i < n ? held[p][i].vel : 100u);
-    arp_post(p, 1, a->note, i < n ? held[p][i].vel : 100u);
     a->sounding = 1;
     ui_arp_step++;
 }
@@ -886,8 +848,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         eng_t += CTL;
         if (ctl_arp_restart) { ctl_arp_restart = 0; for (p = 0; p < NPART; p++) { arp[p].pos = 0; arp[p].cnt = 0xFFFFFFFFu; } }
         for (p = 0; p < NPART; p++) arp_tick(p);
-        ck_off = b;
-        seq_tick();                             /* (may swap the pattern in) */
+        seq_tick();
         for (p = 0; p < NPART; p++) { lfo_tick(&pt[p]); block_globals(&pt[p]); }
         for (v = 0, na = 0; v < NV; v++) {
             if (vc[v].ae.stage == E_IDLE && !vc[v].gate) {
@@ -962,15 +923,6 @@ static void engine_audio(int32_t *out, uint32_t n)
             vc[v].amp0 = vc[v].amp1 = 0;
         }
         cut_now = 0;
-    }
-    for (i = 0; i < n && click_amp; i++) {     /* the click: after the effects, never recorded */
-        int32_t c;
-        click_ph += click_inc;
-        c = click_ph & 0x80000000u ? click_amp : -click_amp;
-        out[2u * i] += c;
-        out[2u * i + 1u] += c;
-        click_amp -= (click_amp >> 8) + 1;      /* ~6 ms */
-        if (click_amp < 64) click_amp = 0;
     }
 }
 

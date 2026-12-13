@@ -128,7 +128,7 @@ typedef struct { const char *title; int8_t p[4]; } page_t;
 enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_FENV, PG_AENV, PG_LFO, PG_LFODEST,
        PG_LFO2, PG_ARP, PG_CHORUS, PG_DELAY, PG_REVERB, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_SCALE, PG_SETUP,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
        PG_KICK, PG_KICK2,                       /* (rei01) el BOMBO: TONO CAIDA BARRIDO CLIC / SATUR REVERB DELAY */
-       PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
+       PG_MIXER, PG_MEM, NPAGE };              /* the mixer (VIBE), (rei01 0.3) MEMORY: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
@@ -154,7 +154,7 @@ static const page_t PAGE[NPAGE] = {
     [PG_KICK] = {"BOMBO", {-1, -1, -1, -1}},   /* (rei01) obv_kick.h: drawn by hand */
     [PG_KICK2] = {"BOMBO 2", {-1, -1, -1, -1}},
     [PG_MIXER] = {"MIXER", {-1, -1, -1, -1}},   /* level, pan, send per track (VIBE): drawn by hand */
-    [PG_SEQ] = {"SEQUENCER", {-1, -1, -1, -1}},   /* length, note value, swing, transpose; a held step: its own four */
+    [PG_MEM] = {"MEMORY", {-1, -1, -1, -1}},   /* (rei01 0.3) the 8 memories: sounds, mix, effects, MASTER, kick */
 };
 
 typedef struct { uint8_t v[PATCH_BYTES]; } patch_t;   /* v[0..NPARAM) the parameters, v[NPARAM..] the name */
