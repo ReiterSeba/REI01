@@ -1178,6 +1178,7 @@ static void app_main(void)
             memset(&set, 0, sizeof set);
             set.version = SET_VERSION;
             set.tempo = 120;
+            set.midi_ch = 11;                   /* (0.9) FNTSMG-37 3.5: A-D = ch 11-14 (the SMK's own tracks keep 1-8); the kick is on 10 */
             old.version = 0; o3.version = 0;
             if (!settings_load(&o3, sizeof o3) && o3.version == 3u) {   /* 1.5.x: its globals; its patterns come over by themselves */
                 set.prog = o3.prog; set.tempo = o3.tempo; set.midi_ch = o3.midi_ch;

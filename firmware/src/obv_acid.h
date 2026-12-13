@@ -74,7 +74,7 @@ static uint32_t acid_render(int32_t *out, uint32_t n)
     dec = KICK_DEC[50u + ctl_acid[AB_DEC] * 77u / 127u - (ac.acc > 16384 ? 30u : 0u)];   /* DECAY: -60 dB en ~0,3 .. 3 s; con acento, más rápido */
     idx = 60 + (int32_t)ctl_acid[AB_CUT] * 130 / 127 + ((ac.fenv * (int32_t)ctl_acid[AB_ENV]) >> 15) + ((ac.acc * (int32_t)ctl_acid[AB_ENV]) >> 16);
     g = ACID_G[clampi(idx, 0, 255)];
-    k = (int32_t)ctl_acid[AB_RESO] * 4300 / 127;   /* realimentación Q10: hasta ~4,2 (chilla, casi oscila) */
+    k = (int32_t)ctl_acid[AB_RESO] * 5600 / 127;   /* realimentación Q10: hasta ~4,2 (chilla, casi oscila) */
     drv = 256 + (int32_t)ctl_acid[AB_DRIVE] * 12;  /* x1 .. x7 (Q8) */
     wave = ctl_acid[AB_WAVE] >= 64u;
     for (i = 0; i < n; i++) {
