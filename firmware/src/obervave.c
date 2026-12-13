@@ -1113,6 +1113,7 @@ static void midi_in(uint32_t notes_only)
             if (d1 == 7u) { ctl_cc7 = d2; dirty_hdr = 1; }
             else if (d1 == 11u) { ctl_mix_lvl[0] = d2; dirty_hdr = 1; }   /* (rei01 0.5) shortcut: not saved, a memory or the mixer page sets it back */
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
+            else if (d1 == 15u) { ctl_m_dj = d2; dirty_hdr = 1; }   /* (rei01 1.1) the SMK's pitch wheel: the MASTER DJ filter, live (64 = off), not saved */
             else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; ctl_cut |= d1 == 120u; chord_clear(); }   /* (rei01 0.2) 120 = seco */
             else if (acid_live.on && (d1 == 74u || d1 == 71u || d1 == 73u || d1 == 72u)) {   /* (rei01 0.4) the SMK's faders 1-4: the acid's */
                 uint32_t ap = d1 == 74u ? AB_CUT : d1 == 71u ? AB_RESO : d1 == 73u ? AB_ENV : AB_DEC;
