@@ -90,6 +90,7 @@ static volatile uint32_t ctl_ext_lock, ctl_ext_beats;   /* the transport came fr
 static volatile uint32_t ctl_clk_out;           /* (3.7) MIDI clock, start and stop go out (obv_seq.h) */
 static uint32_t ck_t0 __attribute__((unused)), ck_off;   /* this audio half's start (timer ticks) and the block's frame in it */
 static volatile uint32_t ctl_arp_restart, ctl_panic;
+static volatile uint32_t ctl_cut;                /* (rei01 0.2) PÁNICO SECO: CC 120, todo el sonido fuera en un bloque */
 
 /* ISR -> main loop */
 static volatile int32_t ui_vlevel[NV];          /* each voice's amp envelope, Q15 */
@@ -509,6 +510,7 @@ static void parts_off(uint32_t p)               /* a panic: its keys, its arp, i
     voices_release_part(p);
 }
 
+static uint32_t cut_now;                        /* (rei01 0.2) este bloque corta (engine_audio lo prende) */
 static void engine_events(void)
 {
     uint32_t sus = 0, p;
@@ -872,6 +874,7 @@ static void engine_audio(int32_t *out, uint32_t n)
     uint8_t act[NV];
     static int32_t sc_prev;
     static uint32_t sc_i, sc_sub;
+    if (ctl_cut) { ctl_cut = 0; cut_now = 1; }  /* (rei01 0.2) PÁNICO SECO: CC 120 */
     fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
     c1_half_start(n);                           /* (3.8) the second core starts on its half, if there is one */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
@@ -944,6 +947,20 @@ static void engine_audio(int32_t *out, uint32_t n)
     fx_process(out, snd_c, snd_d, snd_r, n);
     drive_process(out, snd_v, n);
     master_process(out, n);
+    if (cut_now) {                              /* (rei01 0.2) la salida baja a cero en este bloque (5,8 ms, sin clic);
+                                                 * después, colas y voces fuera */
+        for (i = 0; i < n; i++) {
+            int32_t g = (int32_t)((n - 1u - i) * 32768u / n);
+            out[2u * i] = (int32_t)(((int64_t)out[2u * i] * g) >> 15);
+            out[2u * i + 1u] = (int32_t)(((int64_t)out[2u * i + 1u] * g) >> 15);
+        }
+        fx_cut();
+        for (v = 0; v < NV; v++) {              /* las voces, sin release (ya bajaron con la salida) */
+            vc[v].gate = 0; vc[v].ae.stage = vc[v].fe.stage = E_IDLE; vc[v].ae.level = vc[v].fe.level = 0;
+            vc[v].amp0 = vc[v].amp1 = 0;
+        }
+        cut_now = 0;
+    }
     for (i = 0; i < n && click_amp; i++) {     /* the click: after the effects, never recorded */
         int32_t c;
         click_ph += click_inc;

@@ -2208,7 +2208,7 @@ static void midi_in(uint32_t notes_only)
         else if (kind == 0xB0u) {
             if (d1 == 7u) ctl_cc7 = d2;
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
-            else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; chord_clear(); }
+            else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; ctl_cut |= d1 == 120u; chord_clear(); }   /* (rei01 0.2) 120 = seco */
             else if (cc_map[d1]) {
                 uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;   /* (3.7: the wheel's destination) */
                 set_param(p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);

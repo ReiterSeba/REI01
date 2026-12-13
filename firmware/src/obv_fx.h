@@ -350,6 +350,21 @@ static void master_process(int32_t *out, uint32_t n)
 }
 
 static uint32_t c1_half_end(void);              /* (obv_engine.h) core 1 is done with the half: 1 = the reverb's is in rvj_wet */
+/* (rei01 0.2) PÁNICO SECO: las colas fuera. Después de fx_process (el núcleo 2 ya terminó su mitad): las líneas, la
+ * mitad de la reverb que esperaba al núcleo 2 y los estados de los filtros, a cero */
+static void fx_cut(void)
+{
+    uint32_t i;
+    for (i = 0; i < FX_MEM_N; i++) fx_mem[i] = 0;
+    for (i = 0; i < RVJ_N; i++) rvj_in[i] = rvj_wet[2u * i] = rvj_wet[2u * i + 1u] = 0;
+    rvj_have = 0;
+    dly_lpl = dly_lpr = rv_lp_in = rv_lpl = rv_lpr = rv_yl = rv_yr = 0;
+#if REV_DIV == 2u
+    rv_hold = 0;
+#endif
+    dv_lp = dv_hold = 0;
+}
+
 static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const int32_t *rs, uint32_t n)
 {
     uint32_t i, do_dly = dly_active != 0, do_rev = rev_active != 0, wet = 0;
