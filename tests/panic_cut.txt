@@ -1,0 +1,12 @@
+# rei01 0.2: PÁNICO SECO. Un acorde con reverb y delay; CC 120 a los 5 s: la salida baja a cero en un bloque y queda en
+# silencio (sin colas). Compará con CC 123 (solo suelta las notas, con su release y sus colas)
+3000 midi 0xC0 12 0
+3500 midi 0x90 60 110
+3500 midi 0x90 64 110
+3500 midi 0x90 67 110
+5000 midi 0xB0 123 0
+5000 midi 0xB0 120 0
+5000 midi 0xB0 64 0
+5600 midi 0x90 62 100
+6000 midi 0x80 62 0
+7000 end

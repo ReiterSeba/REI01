@@ -49,12 +49,6 @@ static volatile uint8_t ctl_mix_cho[NPART] = {127, 127, 127, 127}, ctl_mix_dly[N
 static volatile int8_t ctl_mix_pan[NPART];
 static volatile uint8_t ctl_mix_drv[NPART];   /* (VIBE) the 4th send: DRIVE */
 static volatile uint32_t ctl_mix_off;           /* bit t: track t silent (muted, or another one soloed) */
-/* the next pattern's mixer, drive and master, prepared by the main loop with the pattern (pat_q), taken by the ISR on
- * the downbeat it swaps the pattern in: the mix changes with the first note, not a frame later */
-typedef struct { uint8_t lvl[NPART], cho[NPART], dly[NPART], rev[NPART], drv[NPART]; int8_t pan[NPART]; uint32_t off;
-                 uint8_t dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp; } mxq_t;
-static mxq_t mx_q;
-static volatile uint32_t ctl_mx_swap;
 static voice_t vc[NV];
 static uint32_t vseq, rr;                       /* allocation counter, round-robin pointer */
 
@@ -87,9 +81,8 @@ static int32_t tun16[128];                      /* (3.6) TUNING: each key's offs
 static volatile uint32_t ctl_tempo = 120, ctl_ext_quarter;   /* MIDI clock: frames per quarter, 0 = none */
 static volatile uint32_t ctl_ext_lock, ctl_ext_beats;   /* the transport came from the clock's START (its phase is locked
                                                  * on), and the master's quarters counted since (24 clocks each) */
-static volatile uint32_t ctl_clk_out;           /* (3.7) MIDI clock, start and stop go out (obv_seq.h) */
-static uint32_t ck_t0 __attribute__((unused)), ck_off;   /* this audio half's start (timer ticks) and the block's frame in it */
 static volatile uint32_t ctl_arp_restart, ctl_panic;
+static volatile uint32_t ctl_cut;                /* (rei01 0.2) PÁNICO SECO: CC 120, todo el sonido fuera en un bloque */
 
 /* ISR -> main loop */
 static volatile int32_t ui_vlevel[NV];          /* each voice's amp envelope, Q15 */
@@ -218,8 +211,29 @@ static uint32_t uni_count(uint32_t part)
 static uint8_t grp_v[NPART][NV];                /* each sound's group: its cards, in spread order */
 static uint32_t grp_n[NPART];
 
+#include "obv_acid.h"
+#include "obv_wt_tables.h"
+static int16_t wt_user[WT_MIPS][WT_F][WT_N] __attribute__((section(".pool")));   /* (rei01 0.6) PROPIA: from the flash at boot */
+/* (rei01 0.5) a wavetable oscillator: WAVE 4-7 = table 0-3, pw = the position (PW and the LFO's PWM move it).
+ * The mip by pitch keeps it alias free; linear between samples and between frames. No delay (osc_step's is one
+ * sample: shortcut: osc 1 and 2 one sample apart when one is WT, inaudible). */
+static inline __attribute__((always_inline)) int32_t wt_step(osc_t *o, uint32_t inc, uint32_t pw, uint32_t w, int32_t reset_t)
+{
+    uint32_t ph = o->ph + inc, m = inc < 24000000u ? 0u : inc < 97000000u ? 1u : inc < 390000000u ? 2u : 3u;
+    uint32_t f = pw >> 28, ff = (pw >> 12) & 0xFFFFu, i = ph >> 24, j = (i + 1u) & 255u, fi = (ph >> 8) & 0xFFFFu;
+    const int16_t (*t)[WT_F][WT_N] = w > 7u ? (const int16_t (*)[WT_F][WT_N])wt_user : WT[w - 4u];
+    const int16_t *a = t[m][f], *b = t[m][f < WT_F - 1u ? f + 1u : f];
+    int32_t sa, sb;
+    if (reset_t >= 0) ph = (inc >> 15) * (uint32_t)reset_t;
+    sa = a[i] + (int32_t)(((int64_t)(a[j] - a[i]) * fi) >> 16);
+    sb = b[i] + (int32_t)(((int64_t)(b[j] - b[i]) * fi) >> 16);
+    o->ph = ph;
+    o->prev = sa + (int32_t)(((int64_t)(sb - sa) * ff) >> 16);
+    return o->prev;
+}                           /* (rei01 0.4) la voz ÁCIDA: la pista A, cuando está prendida */
 static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 {
+    if (!part && ctl_acid_on) { acid_note_on(note, vel); return; }
     const uint8_t *pv = pt[part].p->v;
     uint32_t mode = pv[P_MODE], n, i, legato = 0;
     int32_t det = (pv[P_UNI_DET] * pv[P_UNI_DET]) >> 6, spread = pv[P_SPREAD];
@@ -278,6 +292,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
 /* the key (or the arp, the sequencer) let go of a note. In MONO / UNISON a key still held takes over (legato) */
 static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
 {
+    if (!part && ctl_acid_on) { acid_note_off(note); return; }
     const uint8_t *pv = pt[part].p->v;
     uint32_t v, mode = pv[P_MODE];
     if ((mode == M_MONO || mode == M_UNISON) && !from_arp && nheld[part] && pv[P_ARP_MODE] == A_OFF) {
@@ -305,11 +320,13 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
 
 static void voices_release_all(void)
 {
+    acid_all_off();
     uint32_t v;
     for (v = 0; v < NV; v++) vc[v].gate = 0;
 }
 static void voices_release_part(uint32_t part)
 {
+    if (!part) acid_all_off();
     uint32_t v;
     for (v = 0; v < NV; v++)
         if (vc[v].part == part) vc[v].gate = 0;
@@ -317,41 +334,12 @@ static void voices_release_part(uint32_t part)
 
 static int seq_phase(uint32_t *ph);             /* the sequencer (its file): running, and where in the beat (frames) */
 static int seq_starting(void);                  /* the transport starts (or starts over) in this block */
-static void seq_tick(void);                     /* the step sequencer (obv_seq.h): per block, after the arp */
-
-/* the click (main: ctl_click on / off) and a one-bar count-in before a recording (main: ctl_count) */
-static volatile uint32_t ctl_click, ctl_count, ui_seq_count;
-static int32_t click_amp;
-static uint32_t click_ph, click_inc;
-static void click_start(uint32_t accent)        /* beat 1 higher and louder */
-{
-    click_amp = accent ? 9000 : 6000;
-    click_ph = 0;
-    click_inc = accent ? 233739600u : 155826400u;   /* 2400 / 1600 Hz in 2^32 / 44100 steps */
-}
+static void seq_tick(void);                     /* (rei01) el transporte (obv_transport.h): por bloque, después del arp */
 
 /* ---- the arpeggiators (per block, 0.36 ms steps): one per sound, each on its own keys and its own ARP settings */
 typedef struct { uint32_t cnt, period, gate_at, pos, dir, sounding, note, was_on; } arp_t;
 static arp_t arp[NPART];
 
-/* ISR -> main loop: the notes the arps play (REC records them, not the keys that feed them), each with the key's
- * velocity and where its track was when it played (step * 256 + how far into it): REC puts it exactly there, however
- * late the main loop takes it */
-#define AQ 64u
-typedef struct { uint8_t on, note, part, vel; uint32_t q8; } arpev_t;
-static arpev_t arp_q[AQ];
-static volatile uint32_t arp_qw, arp_qr;
-static uint32_t seq_q8_now(uint32_t t);         /* (obv_seq.h) where track t is in this block, 0xFFFFFFFF: not running */
-static void arp_post(uint32_t p, uint32_t on, uint32_t note, uint32_t vel)
-{
-    arpev_t *e;
-    if (arp_qw - arp_qr >= AQ) return;
-    e = &arp_q[arp_qw % AQ];
-    e->on = (uint8_t)on; e->note = (uint8_t)note; e->part = (uint8_t)p; e->vel = (uint8_t)vel;
-    e->q8 = seq_q8_now(p);
-    RING_PUBLISH();
-    arp_qw++;
-}
 
 static volatile uint32_t eng_t;                 /* frames the engine has made (the MIDI clock is measured in them) */
 
@@ -371,7 +359,7 @@ static uint32_t quarter_len(void) { return seq_q ? seq_q : tempo_quarter(); }
 static void arp_stop_note(uint32_t p)
 {
     arp_t *a = &arp[p];
-    if (a->sounding) { voice_release(p, a->note, 1); a->sounding = 0; arp_post(p, 0, a->note, 0); }
+    if (a->sounding) { voice_release(p, a->note, 1); a->sounding = 0; }
 }
 
 static void arp_step(uint32_t p)
@@ -404,7 +392,6 @@ static void arp_step(uint32_t p)
     for (i = 0; i < n; i++)                     /* the velocity of that key */
         if (held[p][i].note == sorted[idx]) break;
     voice_trigger(p, a->note, i < n ? held[p][i].vel : 100u);
-    arp_post(p, 1, a->note, i < n ? held[p][i].vel : 100u);
     a->sounding = 1;
     ui_arp_step++;
 }
@@ -509,6 +496,7 @@ static void parts_off(uint32_t p)               /* a panic: its keys, its arp, i
     voices_release_part(p);
 }
 
+static uint32_t cut_now;                        /* (rei01 0.2) este bloque corta (engine_audio lo prende) */
 static void engine_events(void)
 {
     uint32_t sus = 0, p;
@@ -688,8 +676,9 @@ static void voice_block(voice_t *v, uint32_t card)
     v->inc1 = pitch_inc(p1);
     v->inc2 = pitch_inc(p2);
     tmp = (lfo * g->lfo_pwd);
-    v->pw1 = pw_mod(g->pw1_base, pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0);
-    v->pw2 = pw_mod(g->pw2_base, pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0);
+    a = fenv * ((int32_t)pv[P_ENV_POS] - 64) * 8;   /* (rei01 0.6) ENV>POS: +-the whole table at the ends */
+    v->pw1 = pw_mod(g->pw1_base, (pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0) + a);
+    v->pw2 = pw_mod(g->pw2_base, (pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0) + a);
     /* cutoff, Q8 semitones */
     cut = g->cut_sm + 8 * 256 + ((fenv * g->fenv_amt * 390) >> 15)
         + ((int32_t)v->note - 60) * g->keytrk * 2 + (((int32_t)v->vel - 64) * g->velflt >> 1)
@@ -726,10 +715,10 @@ static void voice_render(voice_t *v, int32_t *out)
             ie = m < (int32_t)(inc1 >> 4) ? inc1 >> 4 : (uint32_t)m;
             d1 = ie >> 15;
         }
-        s1 = osc_step(&v->o1, ie, d1, pw1, ww1, hw1, -1);
+        s1 = ww1 >= 4u ? wt_step(&v->o1, ie, pw1, ww1, -1) : osc_step(&v->o1, ie, d1, pw1, ww1, hw1, -1);
         if (sy && v->o1.ph < ie && d1)
             rt = (int32_t)(v->o1.ph / d1);
-        s2 = osc_step(&v->o2, inc2, d2, pw2, ww2, hw2, rt);
+        s2 = ww2 >= 4u ? wt_step(&v->o2, inc2, pw2, ww2, rt) : osc_step(&v->o2, inc2, d2, pw2, ww2, hw2, rt);
         o2n = v->o2.prev;
         mix = s1 * l1 + s2 * l2;
         if (ln) mix += ((int32_t)(xorshift(&v->noise) >> 16) - 32768) * ln;
@@ -872,6 +861,7 @@ static void engine_audio(int32_t *out, uint32_t n)
     uint8_t act[NV];
     static int32_t sc_prev;
     static uint32_t sc_i, sc_sub;
+    if (ctl_cut) { ctl_cut = 0; cut_now = 1; }  /* (rei01 0.2) PÁNICO SECO: CC 120 */
     fx_block(&live, tempo_quarter());           /* (the delay: not each beat's phase correction, its tape slew would wobble) */
     c1_half_start(n);                           /* (3.8) the second core starts on its half, if there is one */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
@@ -883,8 +873,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         eng_t += CTL;
         if (ctl_arp_restart) { ctl_arp_restart = 0; for (p = 0; p < NPART; p++) { arp[p].pos = 0; arp[p].cnt = 0xFFFFFFFFu; } }
         for (p = 0; p < NPART; p++) arp_tick(p);
-        ck_off = b;
-        seq_tick();                             /* (may swap the pattern in) */
+        seq_tick();
         for (p = 0; p < NPART; p++) { lfo_tick(&pt[p]); block_globals(&pt[p]); }
         for (v = 0, na = 0; v < NV; v++) {
             if (vc[v].ae.stage == E_IDLE && !vc[v].gate) {
@@ -895,6 +884,8 @@ static void engine_audio(int32_t *out, uint32_t n)
             act[na++] = (uint8_t)v;
         }
         voices_render(act, na, b);
+        if (!ctl_acid_on) acid_all_off();       /* (apagada con notas sonando: se sueltan) */
+        if (acid_render(bus[0] + 2u * b, CTL)) used |= 1u;
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
         int32_t lvl = ctl_mix_off >> p & 1u ? 0 : (int32_t)ctl_mix_lvl[p], target = lvl * lvl * 4096 / 10000, g0 = mix_g[p], gl, gr, sc, sd, sr, sv;   /* 100 = unity */
@@ -920,6 +911,8 @@ static void engine_audio(int32_t *out, uint32_t n)
         if (pk > ui_trk_peak[p]) ui_trk_peak[p] = pk;
         }
     }
+    kick_duck(out, snd_c, snd_d, snd_r, snd_v, n);   /* (rei01 0.7) los golpes, y el DUCK sobre lo de antes */
+    kick_render(out, snd_d, snd_r, n);          /* (rei01) el BOMBO, a la mezcla y a sus envíos */
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
         int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);
@@ -944,14 +937,21 @@ static void engine_audio(int32_t *out, uint32_t n)
     fx_process(out, snd_c, snd_d, snd_r, n);
     drive_process(out, snd_v, n);
     master_process(out, n);
-    for (i = 0; i < n && click_amp; i++) {     /* the click: after the effects, never recorded */
-        int32_t c;
-        click_ph += click_inc;
-        c = click_ph & 0x80000000u ? click_amp : -click_amp;
-        out[2u * i] += c;
-        out[2u * i + 1u] += c;
-        click_amp -= (click_amp >> 8) + 1;      /* ~6 ms */
-        if (click_amp < 64) click_amp = 0;
+    if (cut_now) {                              /* (rei01 0.2) la salida baja a cero en este bloque (5,8 ms, sin clic);
+                                                 * después, colas y voces fuera */
+        for (i = 0; i < n; i++) {
+            int32_t g = (int32_t)((n - 1u - i) * 32768u / n);
+            out[2u * i] = (int32_t)(((int64_t)out[2u * i] * g) >> 15);
+            out[2u * i + 1u] = (int32_t)(((int64_t)out[2u * i + 1u] * g) >> 15);
+        }
+        fx_cut();
+        kick_cut();
+        acid_cut();
+        for (v = 0; v < NV; v++) {              /* las voces, sin release (ya bajaron con la salida) */
+            vc[v].gate = 0; vc[v].ae.stage = vc[v].fe.stage = E_IDLE; vc[v].ae.level = vc[v].fe.level = 0;
+            vc[v].amp0 = vc[v].amp1 = 0;
+        }
+        cut_now = 0;
     }
 }
 

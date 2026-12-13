@@ -1,3 +1,17 @@
+# rei01
+
+Firmware para el M-VAVE FM-1, pensado para tocarse desde un SMK-37 Elite con FNTSMG-37. Es un fork de
+[OberVave](https://github.com/zvenson/obervave) 3.9 (zvenson), que a su vez se apoya en Dinghy, Felucca y SLOOP.
+Licencia GPL-3.0, como la base; los créditos de OberVave, Dinghy, Felucca y SLOOP siguen abajo y en LICENSING.md.
+
+- Identidad `FM-1_60XY` (rei01 X.Y); OberVave es `FM-1_95XY`.
+- 0.1: nombre propio y pantalla negro y rojo (barras por segmentos, marcos finos, título grande al cambiar de página).
+- Plan: bombo, voz ácida, wavetable y compresor tipo OTT, por etapas.
+
+El texto que sigue es el README original de OberVave.
+
+---
+
 <p align="center"><img src="assets/logo.png" width="800" alt="OberVave: the name in red glowing outlines, three blue bands through the lower half of the letters"></p>
 
 # OberVave

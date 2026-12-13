@@ -56,9 +56,9 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_9500"               # OberVave: 95XY for X.Y, its own (3.0 was 950, shared). Your fork: pick your own
+PRODUCT = "FM-1_6000"               # rei01: 60XY for X.Y (OberVave is 95XY): its own identity
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
-BOARD_PREFIX = {"fm1": "FM-1_95", "smk37": "SMK-37 Pro_95"}   # identity: prefix + major + minor (00: a dev build; the loader is ota-FM-1_900 whatever this is)
+BOARD_PREFIX = {"fm1": "FM-1_60", "smk37": "SMK-37 Pro_95"}   # identity: prefix + major + minor (00: a dev build; the loader is ota-FM-1_900 whatever this is)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}       # the FM-1 build gets no new flag (byte-identical)
 # smk37: the keyboard's model name (MODEL env or --model); one hardware, three names. pro adds no flag
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}
@@ -322,14 +322,14 @@ def main():
         BOARD_PREFIX[BOARD] = BOARD_PREFIX[BOARD].replace(MODELS["pro"], MODELS[model])
         PRODUCT = BOARD_PREFIX[BOARD] + "00"
         suffix += "-" + model
-    name = f"obervave{suffix}.fwsc"
+    name = f"rei01{suffix}.fwsc"
     if a.release:                   # one digit each: the identity has room for two (X.Y; a .Z only in the text)
         m = re.fullmatch(r"(\d)\.(\d)(\.\d)?(-[A-Za-z0-9]+)?", a.release)
         if not m:
             raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z or X.Y-suffix, one digit each")
         PRODUCT = BOARD_PREFIX[BOARD] + m[1] + m[2]
         VERSION = m[1] + "." + m[2] + (m[3] or "")
-        name = f"obervave-{a.release}{suffix}.fwsc"
+        name = f"rei01-{a.release}{suffix}.fwsc"
     fm1pkg_make.SDK = a.sdk
     for rel, sha in SDK_SHA256.items():          # fail early without the SDK
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:

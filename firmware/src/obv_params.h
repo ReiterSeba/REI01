@@ -19,6 +19,7 @@ enum {
     P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX,
     P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX,
     P_REV_SIZE, P_REV_DAMP, P_REV_PRE, P_REV_MIX,
+    P_ENV_POS,                                  /* (rei01 0.6) the filter envelope on the wavetable position */
     NPARAM
 };
 #define PATCH_NAME 10u
@@ -46,11 +47,11 @@ typedef struct {
     uint8_t max, def, kind, cc;                 /* cc: a fixed MIDI CC, 0 = taken from 20 up in table order */
 } pdef_t;
 static const pdef_t PDEF[NPARAM] = {
-    [P_O1_WAVE] = {"WAVE", 3, W_SAW, K_WAVE, 0},
+    [P_O1_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
     [P_O1_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O1_LVL] = {"LEVEL", 127, 110, K_NUM, 0},
     [P_NOISE] = {"NOISE", 127, 0, K_NUM, 0},
-    [P_O2_WAVE] = {"WAVE", 3, W_SAW, K_WAVE, 0},
+    [P_O2_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
     [P_O2_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O2_LVL] = {"LEVEL", 127, 100, K_NUM, 0},
     [P_O2_SEMI] = {"SEMI", 48, 24, K_SEMI, 0},
@@ -109,9 +110,10 @@ static const pdef_t PDEF[NPARAM] = {
     [P_REV_DAMP] = {"DAMP", 127, 60, K_NUM, 0},
     [P_REV_PRE] = {"PRE-DLY", 127, 20, K_NUM, 0},
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
+    [P_ENV_POS] = {"ENV>POS", 127, 64, K_BIP, 0},
 };
 
-static const char *const WAVE_NAME[4] = {"OFF", "SAW", "PULSE", "SAW+PLS"};
+static const char *const WAVE_NAME[9] = {"OFF", "SAW", "PULSE", "SAW+PLS", "OSCURA", "DIGITAL", "INDUSTR", "CORAL", "PROPIA"};   /* (rei01 0.5) 4-7 = wavetables, (0.6) 8 = the user's */
 static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM"};
 static const char *const MODE_NAME[4] = {"POLY", "DUAL", "UNISON", "MONO"};
 static const char *const LSHAPE_NAME[6] = {"TRI", "SAW", "RAMP", "SQUARE", "S&H", "RANDOM"};
@@ -127,7 +129,9 @@ static const uint8_t DDIV_NUM[NDDIV] = {1, 1, 1, 3, 1, 3, 2}, DDIV_DEN[NDDIV] = 
 typedef struct { const char *title; int8_t p[4]; } page_t;
 enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_FENV, PG_AENV, PG_LFO, PG_LFODEST,
        PG_LFO2, PG_ARP, PG_CHORUS, PG_DELAY, PG_REVERB, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_SCALE, PG_SETUP,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
-       PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
+       PG_KICK, PG_KICK2,                       /* (rei01) el BOMBO: TONO CAIDA BARRIDO CLIC / SATUR REVERB DELAY */
+       PG_ACID, PG_ACID2,                       /* (rei01 0.4) la voz ÁCIDA de la pista A */
+       PG_MIXER, PG_MEM, NPAGE };              /* the mixer (VIBE), (rei01 0.3) MEMORY: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
@@ -139,7 +143,7 @@ static const page_t PAGE[NPAGE] = {
     [PG_AENV] = {"AMP ENV", {P_AA, P_AD, P_AS, P_AR}},
     [PG_LFO] = {"LFO", {P_LFO_SHAPE, P_LFO_RATE, P_LFO_DELAY, P_LFO_PHASE}},
     [PG_LFODEST] = {"LFO DEST", {P_LFO_PITCH, P_LFO_PWM, P_LFO_FLT, P_LFO_AMP}},
-    [PG_LFO2] = {"LFO +", {P_LFO_PITCH_TO, P_LFO_PWM_TO, -1, -1}},
+    [PG_LFO2] = {"LFO +", {P_LFO_PITCH_TO, P_LFO_PWM_TO, P_ENV_POS, -1}},
     [PG_VOICE] = {"VOICE", {P_MODE, P_UNI_N, P_UNI_DET, P_GLIDE}},
     [PG_OUTPUT] = {"OUTPUT", {P_VINTAGE, P_SPREAD, P_BEND, P_VOLUME}},
     [PG_ARP] = {"ARP", {P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE}},
@@ -150,8 +154,12 @@ static const page_t PAGE[NPAGE] = {
     [PG_GLOBAL] = {"GLOBAL", {-1, -1, -1, -1}},   /* tempo, MIDI channel, tune, CPU: globals, drawn by hand */
     [PG_SCALE] = {"SCALE", {-1, -1, -1, -1}},   /* (3.6) KEY, SCALE, CHORD, TUNING: the settings', obv_scale.h */
     [PG_SETUP] = {"SETUP", {-1, -1, -1, -1}},   /* (3.7) SYNC, CLOCK OUT, WHEEL, LIGHTS: the settings', drawn by hand */
+    [PG_KICK] = {"BOMBO", {-1, -1, -1, -1}},   /* (rei01) obv_kick.h: drawn by hand */
+    [PG_KICK2] = {"BOMBO 2", {-1, -1, -1, -1}},
+    [PG_ACID] = {"ACIDO", {-1, -1, -1, -1}},   /* (rei01 0.4) obv_acid.h: drawn by hand */
+    [PG_ACID2] = {"ACIDO 2", {-1, -1, -1, -1}},
     [PG_MIXER] = {"MIXER", {-1, -1, -1, -1}},   /* level, pan, send per track (VIBE): drawn by hand */
-    [PG_SEQ] = {"SEQUENCER", {-1, -1, -1, -1}},   /* length, note value, swing, transpose; a held step: its own four */
+    [PG_MEM] = {"MEMORY", {-1, -1, -1, -1}},   /* (rei01 0.3) the 8 memories: sounds, mix, effects, MASTER, kick */
 };
 
 typedef struct { uint8_t v[PATCH_BYTES]; } patch_t;   /* v[0..NPARAM) the parameters, v[NPARAM..] the name */
