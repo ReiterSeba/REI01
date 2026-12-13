@@ -13,9 +13,9 @@ def additive(amp, ph=None):
     ph = np.zeros(len(amp)) if ph is None else ph
     return (amp[:, None] * np.sin(n[:, None] * th[None, :] + ph[:, None])).sum(0)
 
-def oscura(x):                                  # dark: sine-ish -> buzzy low saw, odd harmonics pushed
+def oscura(x):                                  # dark: a pure sine -> a buzzy, hollow low square-saw (0.7: wider sweep)
     n = np.arange(1, 128)
-    return additive((1 / n ** (2.4 - 1.4 * x)) * (1 + 0.8 * x * (n % 2 == 1)) * np.exp(-n / (6 + 40 * x)))
+    return additive((1 / n ** (3.2 - 2.3 * x)) * (1 + 2.0 * x * (n % 2 == 1)) * np.exp(-n / (2 + 70 * x * x)))
 
 def digital(x):                                 # FM: index 0 -> 7, ratio 3
     return np.sin(th + 7 * x * np.sin(3 * th))
