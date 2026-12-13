@@ -221,7 +221,7 @@ static inline __attribute__((always_inline)) int32_t wt_step(osc_t *o, uint32_t 
 {
     uint32_t ph = o->ph + inc, m = inc < 24000000u ? 0u : inc < 97000000u ? 1u : inc < 390000000u ? 2u : 3u;
     uint32_t f = pw >> 28, ff = (pw >> 12) & 0xFFFFu, i = ph >> 24, j = (i + 1u) & 255u, fi = (ph >> 8) & 0xFFFFu;
-    const int16_t (*t)[WT_F][WT_N] = w > 7u ? wt_user : WT[w - 4u];
+    const int16_t (*t)[WT_F][WT_N] = w > 7u ? (const int16_t (*)[WT_F][WT_N])wt_user : WT[w - 4u];
     const int16_t *a = t[m][f], *b = t[m][f < WT_F - 1u ? f + 1u : f];
     int32_t sa, sb;
     if (reset_t >= 0) ph = (inc >> 15) * (uint32_t)reset_t;

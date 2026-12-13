@@ -107,7 +107,8 @@ static uint32_t set_dirty, set_t;
 #define PS_TAG_05 0x50564F42u                   /* "BOVP": the name one byte earlier */
 static void patch_06(patch_t *p)                /* (rei01 0.6) a patch saved before ENV>POS: the name moves up one byte */
 {
-    memmove(p->v + NPARAM, p->v + NPARAM - 1u, PATCH_NAME);
+    uint32_t i;
+    for (i = PATCH_NAME; i; i--) p->v[NPARAM + i - 1u] = p->v[NPARAM + i - 2u];   /* (no memmove on this platform) */
     p->v[P_ENV_POS] = 64;
 }
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
