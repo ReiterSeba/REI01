@@ -911,6 +911,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         if (pk > ui_trk_peak[p]) ui_trk_peak[p] = pk;
         }
     }
+    kick_duck(out, snd_c, snd_d, snd_r, snd_v, n);   /* (rei01 0.7) los golpes, y el DUCK sobre lo de antes */
     kick_render(out, snd_d, snd_r, n);          /* (rei01) el BOMBO, a la mezcla y a sus envíos */
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);

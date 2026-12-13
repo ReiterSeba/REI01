@@ -270,6 +270,7 @@ static void drive_process(int32_t *out, const int32_t *vs, uint32_t n)
 /* MASTER, the sum after the effects: DJ filter (one knob: below the middle low-pass, above high-pass), drive,
  * compressor, volume, and a soft limiter above -2 dB that never lets it clip. Fixed point: the compressor's gain in
  * log2 per control block (its level follower per sample), a line between blocks */
+static volatile uint8_t ctl_duck, ctl_ott;       /* (rei01 0.7) DUCK (BOMBO 2) y OTT (MIXER, MASTER 2): 0 .. 127 */
 static volatile uint8_t ctl_m_vol = 100, ctl_m_dj = 64, ctl_m_drive, ctl_m_comp;   /* (main loop writes) volume (100 =
                                                  * unity), DJ filter (64 off, below LP, above HP), drive, compressor */
 static volatile uint32_t ui_out_peak;           /* the output's peak, for the MASTER row's meter (the UI takes it) */
@@ -295,6 +296,35 @@ static int32_t exp2_q14(int32_t l)              /* 2^(l / 65536) in Q14, l withi
     return e >= 0 ? (e > 14 ? 0x7FFFFFFF : m << e) : (e < -14 ? 0 : m >> -e);
 }
 
+/* (rei01 0.7) OTT: three bands (one-pole splits at ~120 Hz and ~2.5 kHz: the bands sum back to the input exactly),
+ * each pulled toward -12 dBFS (up to +12 dB up, down as far as it is over) by DEPTH, stereo linked. Gains per CTL
+ * block in log2 (as the compressor), a line between blocks. 0 = off (bit exact, no cost) */
+static int32_t ott_lp[2][2], ott_env[3], ott_g[3] = {1 << 14, 1 << 14, 1 << 14};
+static void ott_block_gains(int32_t *g1, uint32_t depth)
+{
+    uint32_t k;
+    for (k = 0; k < 3u; k++) {
+        int32_t lv = log2_q16((uint32_t)(ott_env[k] >> 8) + 1u) - (15 << 16), gl = (-2 * 65536 - lv) / 127 * (int32_t)depth;
+        gl = gl > 0 ? gl * 7 / 10 : gl / 2;     /* (up 0.7 of the way to -12 dBFS, down half: the loud stays loud) */
+        int32_t up = 2 * 65536 * (int32_t)depth / 127;
+        if (lv < -9 * 65536 && gl > 0) gl = 0;  /* (under ~-54 dB: no lift, the hiss stays down) */
+        g1[k] = exp2_q14(gl > up ? up : gl);
+    }
+}
+static inline void ott_sample(int32_t *x, int c, const int32_t *g, int32_t *pk3)
+{
+    int32_t lo, mh, b[3], k, y = 0;
+    ott_lp[c][0] += (int32_t)(((int64_t)(*x - ott_lp[c][0]) * 557) >> 15);    /* ~120 Hz */
+    ott_lp[c][1] += (int32_t)(((int64_t)(*x - ott_lp[c][1]) * 9830) >> 15);   /* ~2.5 kHz */
+    lo = ott_lp[c][0]; mh = ott_lp[c][1];
+    b[0] = lo; b[1] = mh - lo; b[2] = *x - mh;
+    for (k = 0; k < 3; k++) {
+        int32_t a = b[k] < 0 ? -b[k] : b[k];
+        if (a > pk3[k]) pk3[k] = a;
+        y += (int32_t)(((int64_t)b[k] * g[k]) >> 14);
+    }
+    *x = y;
+}
 static void master_process(int32_t *out, uint32_t n)
 {
     int32_t dj = (int32_t)ctl_m_dj - 64, mode = dj <= -2 ? 1 : dj >= 2 ? 2 : 0, ad = dj < 0 ? -dj : dj;
@@ -307,7 +337,8 @@ static void master_process(int32_t *out, uint32_t n)
         m_dj_was = dj;
     }
     for (b = 0; b < n; b += CTL) {
-        int32_t g0 = m_g, g1 = 1 << 14;
+        int32_t g0 = m_g, g1 = 1 << 14, og0[3], og1[3], og[3], pk3[3] = {0, 0, 0}, ot = ctl_ott;
+        if (ot) { og0[0] = ott_g[0]; og0[1] = ott_g[1]; og0[2] = ott_g[2]; ott_block_gains(og1, (uint32_t)ot); ott_g[0] = og1[0]; ott_g[1] = og1[1]; ott_g[2] = og1[2]; }
         if (cm) {                               /* the gain at this block's end: from the level so far */
             int32_t ex = (int32_t)(65536u * 5u * cm / (127u + 5u * cm));   /* Q16: the ratio's 1 - 1/r, 0 .. 0.83 */
             int32_t thr = -(int32_t)((508u + 20u * cm) * 857u / 10u);      /* log2 Q16 of -4 .. -24 dB */
@@ -335,6 +366,11 @@ static void master_process(int32_t *out, uint32_t n)
                 m_env += e > m_env ? (int32_t)(((int64_t)(e - m_env) * 495) >> 16) : (int32_t)(((int64_t)(e - m_env) * 10) >> 16);
                 l = (int32_t)(((int64_t)l * g) >> 14); r = (int32_t)(((int64_t)r * g) >> 14);
             }
+            if (ot) {
+                uint32_t k;
+                for (k = 0; k < 3u; k++) og[k] = og0[k] + (((og1[k] - og0[k]) * (int32_t)(i - b)) >> 4);
+                ott_sample(&l, 0, og, pk3); ott_sample(&r, 1, og, pk3);
+            }
             l = (l * vol) >> 12; r = (r * vol) >> 12;
             al = (uint32_t)(l < 0 ? -l : l); ar = (uint32_t)(r < 0 ? -r : r);
             if (al > 26214u) { int32_t y = 26214 + softclip(((int32_t)al - 26214) * 5 / 2) / 5; l = l < 0 ? -y : y; }
@@ -343,6 +379,13 @@ static void master_process(int32_t *out, uint32_t n)
             if (ar > pk) pk = ar;
             out[2u * i] = l; out[2u * i + 1u] = r;
         }
+        if (ot) {                               /* the bands' followers: the block's peak, 3 ms up, 150 ms down */
+            uint32_t k;
+            for (k = 0; k < 3u; k++) {
+                int32_t e = clampi(pk3[k], 0, 65535) << 8;
+                ott_env[k] += e > ott_env[k] ? (int32_t)(((int64_t)(e - ott_env[k]) * 46000) >> 16) : (int32_t)(((int64_t)(e - ott_env[k]) * 230) >> 16);
+            }
+        } else { ott_g[0] = ott_g[1] = ott_g[2] = 1 << 14; }
     }
     if (pk > ui_out_peak) ui_out_peak = pk;
     if (pk > QUIET_PEAK) eng_loud_ms = fm1_ms;

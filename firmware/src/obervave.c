@@ -119,7 +119,7 @@ static uint32_t ps_dirty;                       /* bit i: program sector i to sa
 
 static uint32_t page = PG_PERFORM, hold;       /* hold: bit t = track t's HOLD */
 static uint32_t trk_prog[NTRK], trk_edited[NTRK];   /* each track's program, and whether its sound was changed since */
-static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER */
+static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEVEL, 1 PAN, 2 CHORUS, 3 DELAY, 4 REVERB, 5 DRIVE, 6 MASTER, (rei01 0.7) 7 MASTER 2 (OTT) */
 
 /* the panel (rei01 0.3: no sequencer; the SMK plays the FM-1 over MIDI) */
 static uint32_t seq_trk;                        /* the track the panel is on, A-D (ALGORITHM): its sound plays and is edited */
@@ -333,7 +333,7 @@ typedef struct {
 typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; kick_t kick; acid_t acid; } psnd_t;
 #define PSND_03 ((uint32_t)__builtin_offsetof(psnd_t, acid))   /* (a memory of rei01 0.3: no acid) */
 static kick_t kick_live;                        /* (rei01) the kick as it sounds now (the BOMBO pages edit it) */
-static void kick_apply(void) { uint32_t i; for (i = 0; i < NKB; i++) ctl_kick[i] = kick_live.v[i] & 127u; }
+static void kick_apply(void) { uint32_t i; for (i = 0; i < NKB; i++) ctl_kick[i] = kick_live.v[i] & 127u; ctl_duck = kick_live.duck & 127u; ctl_ott = kick_live.ott & 127u; }
 static acid_t acid_live;                        /* (rei01 0.4) the acid voice as it sounds now (the ACIDO pages edit it) */
 static void acid_apply(void) { uint32_t i; for (i = 0; i < NAB; i++) ctl_acid[i] = acid_live.v[i] & 127u; ctl_acid_on = acid_live.on; }
 static psnd_t psnd[NMEM];                       /* psnd[n]: memory n as saved (magic 0: empty) */
@@ -627,7 +627,11 @@ static void draw_page(void)
             uint32_t t = i;
             k[i].label = mix_row == 6u ? MM[t] : ML[t];
             k[i].present = 1;
-            if (mix_row == 6u) {                /* (VIBE) MASTER */
+            if (mix_row == 7u) {                /* (rei01 0.7) MASTER 2: OTT's DEPTH, the rest empty */
+                k[i].present = t == 0u;
+                if (t == 0u) { k[i].label = "OTT"; fmt_u(k[i].value, ((uint32_t)kick_live.ott * 100u + 63u) / 127u); scat(k[i].value, "%"); k[i].v = kick_live.ott; k[i].max = 127; }
+            }
+            else if (mix_row == 6u) {                /* (VIBE) MASTER */
                 if (t == 0u) { fmt_u(k[i].value, set.m_vol); k[i].v = set.m_vol; k[i].max = 127; }
                 else if (t == 1u) { int32_t d = (int32_t)set.m_dj - 64;
                     if (d > -2 && d < 2) scat(k[i].value, "OFF"); else { scat(k[i].value, d < 0 ? "LP " : "HP "); fmt_u(k[i].value + 3, (uint32_t)(d < 0 ? -d : d)); }
@@ -652,6 +656,8 @@ static void draw_page(void)
                     if (!d) scat(k[i].value, "0"); else { scat(k[i].value, d < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(d < 0 ? -d : d) / 10u); scat(k[i].value, "."); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(d < 0 ? -d : d) % 10u); }
                     k[i].bip = 1;
                 } else fmt_u(k[i].value, v);
+            } else if (kp == NKB) {             /* (rei01 0.7) BOMBO 2's fourth: DUCK */
+                k[i].label = "DUCK"; k[i].present = 1; k[i].v = kick_live.duck; k[i].max = 127; fmt_u(k[i].value, kick_live.duck);
             }
         } else if ((page == PG_ACID || page == PG_ACID2) && !layer) {   /* (rei01 0.4) the acid */
             uint32_t ap = (page == PG_ACID2 ? 4u : 0u) + i, v = acid_live.v[ap];
@@ -698,7 +704,7 @@ static void draw_page(void)
     }
     {
         const char *t = pg->title;
-        if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
+        if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : mix_row == 6u ? "MASTER" : "MASTER 2";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -925,7 +931,9 @@ static void draw_mem_slots(void)
             else scat(txt[i], i == set.pat ? "NEW" : "EMPTY");
             p[i] = txt[i];
         }
+        ui_slots_hex = 1;
         ui_seq_slots(p, mem_used, slot_sel, set.pat, dirty, 0);
+        ui_slots_hex = 0;
     }
     l1[0] = l3[0] = 0;
     if (toast && fm1_ms - toast_t < 3000u) scat(l1, toast);
@@ -1291,8 +1299,8 @@ static void app_main(void)
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
             else if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 0; }   /* again: the MIXER (VIBE's F1) */
             else if (page == PG_MIXER) {        /* there: its next row */
-                static const char *const MR[7] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER"};
-                mix_row = (mix_row + 1u) % 7u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
+                static const char *const MR[8] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "MASTER 2"};
+                mix_row = (mix_row + 1u) % 8u; say(MR[mix_row]); dirty_page = dirty_steps = 1;
             }
             else np = PG_PERFORM;
         }
@@ -1384,7 +1392,10 @@ static void app_main(void)
                 mem_knob_turn(k, e);
                 dirty_steps = 1;
             } else if (page == PG_MIXER) {      /* the mixer: track k's LEVEL / PAN / SEND */
-                if (mix_row == 6u) {            /* (VIBE) MASTER */
+                if (mix_row == 7u) {            /* (rei01 0.7) MASTER 2: OTT (kept with the kick, in the memory) */
+                    if (k == 0) { kick_live.ott = (uint8_t)clampi((int32_t)kick_live.ott + e * 2, 0, 127); kick_apply(); }
+                }
+                else if (mix_row == 6u) {            /* (VIBE) MASTER */
                     if (k == 0) set.m_vol = (uint8_t)clampi((int32_t)set.m_vol + e, 0, 127);
                     else if (k == 1) set.m_dj = (uint8_t)clampi((int32_t)set.m_dj + e, 0, 128);
                     else if (k == 2) set.m_drive = (uint8_t)clampi((int32_t)set.m_drive + e * 2, 0, 127);
@@ -1398,6 +1409,7 @@ static void app_main(void)
             } else if (page == PG_KICK || page == PG_KICK2) {   /* (rei01) the kick */
                 uint32_t kp = (page == PG_KICK2 ? 4u : 0u) + k;
                 if (kp < NKB) { kick_live.v[kp] = (uint8_t)clampi((int32_t)kick_live.v[kp] + e * 2, 0, 127); kick_apply(); }
+                else if (kp == NKB) { kick_live.duck = (uint8_t)clampi((int32_t)kick_live.duck + e * 2, 0, 127); kick_apply(); }
             } else if (page == PG_ACID || page == PG_ACID2) {   /* (rei01 0.4) the acid */
                 uint32_t ap = (page == PG_ACID2 ? 4u : 0u) + k;
                 acid_live.v[ap] = (uint8_t)clampi((int32_t)acid_live.v[ap] + e * 2, 0, 127); acid_apply();

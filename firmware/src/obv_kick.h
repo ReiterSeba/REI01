@@ -11,7 +11,8 @@
 enum { KB_TONO, KB_CAIDA, KB_BARRIDO, KB_CLIC, KB_SAT, KB_REV, KB_DLY, NKB };
 #define KICK_MAGIC 0x4B4F4D42u                  /* "BMOK" */
 #define NKPRE 8u
-typedef struct { uint32_t magic; uint8_t v[NKB], preset; uint8_t pad[8]; } kick_t;   /* 20 bytes: una memoria */
+typedef struct { uint32_t magic; uint8_t v[NKB], preset; uint8_t duck, ott, pad[6]; } kick_t;   /* 20 bytes: una memoria;
+                                                   (0.7) duck y ott van acá (las memorias viejas: 0 = apagados) */
 
 static const char *const KICK_LABEL[NKB] = {"TONO", "CAIDA", "BARRIDO", "CLIC", "SATUR", "REVERB", "DELAY"};
 static const char *const KICK_PRE_NAME[NKPRE] = {"TECHNO", "HARD", "909", "808 LARGO", "INDUSTRIAL", "DARK DISCO", "SUAVE", "RUMBLE"};
@@ -88,11 +89,29 @@ static void kick_trigger(uint32_t note, uint32_t vel)
 static void kick_cut(void) { kk.on = 0; kk.amp = kk.cl = 0; kk.tail = kk.tail_n = 0; kk.last = 0; }
 
 /* n muestras a la mezcla (out: estéreo, escala del bus) y a los envíos (escala del bus, mono) */
+/* (rei01 0.7) los golpes de este bloque, y el DUCK: cada golpe baja un momento lo que ya está en la mezcla (las voces,
+ * el ácido) y sus envíos, hasta -20 dB, y vuelve en ~150 ms. Antes de kick_render: el bombo no se baja a sí mismo */
+static int32_t kd_env, kd_g = 32768;
+static void kick_duck(int32_t *out, int32_t *s1, int32_t *s2, int32_t *s3, int32_t *s4, uint32_t n)
+{
+    uint32_t i, d = ctl_duck;
+    while (kq_r != kq_w) { uint32_t e = kq[kq_r % KQ]; kq_r++; kick_trigger(e & 127u, e >> 8 & 127u); kd_env = 32767; }
+    if (!d && kd_g == 32768) return;
+    for (i = 0; i < n; i++) {
+        int32_t gt = 32768 - (int32_t)((uint32_t)kd_env * d * 29u / (127u * 32u)), g;
+        kd_env = (kd_env * 32763) >> 15;
+        kd_g += (gt - kd_g) >> 5;               /* (~0,7 ms: sin clic al bajar) */
+        if (!d && kd_g > 32760) kd_g = 32768;
+        g = kd_g;
+        out[2u * i] = (int32_t)(((int64_t)out[2u * i] * g) >> 15); out[2u * i + 1u] = (int32_t)(((int64_t)out[2u * i + 1u] * g) >> 15);
+        s1[i] = (int32_t)(((int64_t)s1[i] * g) >> 15); s2[i] = (int32_t)(((int64_t)s2[i] * g) >> 15);
+        s3[i] = (int32_t)(((int64_t)s3[i] * g) >> 15); s4[i] = (int32_t)(((int64_t)s4[i] * g) >> 15);
+    }
+}
 static void kick_render(int32_t *out, int32_t *snd_d, int32_t *snd_r, uint32_t n)
 {
     uint32_t i;
     int32_t g, clv, rv, dv, vol;
-    while (kq_r != kq_w) { uint32_t e = kq[kq_r % KQ]; kq_r++; kick_trigger(e & 127u, e >> 8 & 127u); }
     if (!kk.on && !kk.tail_n) return;
     g = 256 + (int32_t)ctl_kick[KB_SAT] * 2816 / 127;   /* SATURACIÓN: x1 .. x12 (Q8) */
     clv = (int32_t)ctl_kick[KB_CLIC] * 150;              /* el ruido del clic, hasta ~0,6 */

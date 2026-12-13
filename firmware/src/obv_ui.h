@@ -338,6 +338,16 @@ static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const
 
 /* MEMORY: eight tiles as two columns of four (selected: framed in red; the one loaded: a blue bar, '*' when it has
  * unsaved changes). base: the first tile's number - 1 (the slots 1-8, or SOUND's programs eight at a time) */
+static uint8_t ui_slots_hex;                     /* (rei01 0.7) MEMORY: the number in a hexagon, full = used, outline = empty */
+static void ui_hex(int32_t x, int32_t y, uint32_t full, uint16_t c)   /* 26 x 20, points left and right */
+{
+    int32_t r;
+    for (r = 0; r < 20; r++) {
+        int32_t d = 2 * r - 19, in = (d < 0 ? -d : d) * 3 / 10;   /* (0 at the middle row, 5 at the top and bottom) */
+        if (full || r == 0 || r == 19) cv_rect(x + in, y + r, 26 - 2 * in, 1, c);
+        else { cv_rect(x + in, y + r, 2, 1, c); cv_rect(x + 24 - in, y + r, 2, 1, c); }
+    }
+}
 static void ui_seq_slots(const char *const *txt, uint32_t used, uint32_t sel, uint32_t now, uint32_t now_edited, uint32_t base)
 {
     uint32_t i;
@@ -352,6 +362,11 @@ static void ui_seq_slots(const char *const *txt, uint32_t used, uint32_t sel, ui
         *q = 0;
         cv_rect(x, y, 116, 24, i == sel ? C_RULE : C_KNOB);
         if (i == now) cv_rect(x, y, 4, 24, STRIPE[1]);
+        if (ui_slots_hex) {
+            uint32_t full = used >> i & 1u;
+            ui_hex(x + 6, y + 2, full, i == now ? C_AMBER : C_RED);
+            cv_text(x + 19 - text_w(&FONT_S, num) / 2, y + 4, &FONT_S, num, full ? C_PANEL : C_CREAM);
+        } else
         cv_text(x + 10, y + 4, &FONT_S, num, i == now ? C_AMBER : C_CREAM);
         cv_text(x + 34, y + 4, &FONT_S, txt[i], used >> i & 1u ? C_CREAM : C_DIMT);
         if (i == sel) {
