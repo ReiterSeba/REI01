@@ -155,6 +155,7 @@ static void draw_logo_small(int32_t x, int32_t y)   /* (rei01) the name, plain r
 /* the tracks' colours, everywhere: A the light blue accent, B orange, C green, D pink */
 static const uint16_t C_TRKC[4] = {RGB(232, 32, 26), RGB(255, 190, 170), RGB(255, 110, 90), RGB(170, 22, 16)};   /* (rei01) red shades */
 /* trk: the track the panel is on (its letter before the name, in its colour; the number in red for A) */
+static uint8_t ui_tags_red;                     /* (rei01 0.6) the tags are a warning: in red */
 static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const char *tags, uint32_t trk)
 {
     char n[PATCH_NAME + 2], tl[2] = {(char)('A' + trk % 4u), 0};
@@ -168,7 +169,7 @@ static void ui_header(uint32_t prog, const uint8_t *name, uint32_t edited, const
     n[PATCH_NAME + 1] = 0;
     cv_text(54, 4, &FONT_S, tl, c);
     cv_text(66, 4, &FONT_S, n, trk ? c : C_CREAM);
-    cv_text(54, 22, &FONT_S, tags, C_DIMT);
+    cv_text(54, 22, &FONT_S, tags, ui_tags_red ? C_RED : C_DIMT);
     if (ui_bat >= 0 && 54 + text_w(&FONT_S, tags) <= 210) {   /* (3.8) the battery: a cell with up to three bars, red when empty */
         uint16_t bc = ui_bat ? C_DIMT : C_RED;
         int32_t x = 216, y = 26;

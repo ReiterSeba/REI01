@@ -553,6 +553,12 @@ static void draw_header(void)
 {
     char tags[40];
     tags[0] = 0;
+    ui_tags_red = ctl_cc7 < 10u || ctl_mix_lvl[0] < 10u || ctl_mix_lvl[1] < 10u;   /* (rei01 0.6) muted by the SMK's faders: say so */
+    if (ui_tags_red) {
+        scat(tags, ctl_cc7 < 10u ? "VOL MIDI 0" : ctl_mix_lvl[0] < 10u ? "NIVEL A 0" : "NIVEL B 0");
+        ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, seq_trk);
+        return;
+    }
     if (cut_shown_t && fm1_ms + 1u - cut_shown_t < 1000u) {
         char v[12];
         param_value(v, P_CUTOFF, ed_patch(P_CUTOFF)->v[P_CUTOFF]);
@@ -1076,7 +1082,7 @@ static void midi_in(uint32_t notes_only)
             if (kind == 0x90u && d2) note_event_p(t, 1, d1, d2);
             else if (kind == 0x80u || kind == 0x90u) note_event_p(t, 0, d1, 0);
             else if (kind == 0xC0u && d1 < NPROG) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
-            else if (kind == 0xB0u && d1 == 11u) ctl_mix_lvl[t] = d2;   /* (rei01 0.5) the SMK's FADER BANK C: the track's level, live */
+            else if (kind == 0xB0u && d1 == 11u) { ctl_mix_lvl[t] = d2; dirty_hdr = 1; }   /* (rei01 0.5) the SMK's FADER BANK C: the track's level, live */
             else if (kind == 0xB0u && cc_map[d1]) {
                 uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;
                 if (!is_a_only(p)) set_param_in(&live_p[t], p, PDEF[p].max == 127 ? (int32_t)d2 : ((int32_t)d2 * PDEF[p].max + 63) / 127);
@@ -1095,8 +1101,8 @@ static void midi_in(uint32_t notes_only)
         else if (kind == 0xE0u) ctl_bend = (int32_t)(d1 | d2 << 7) - 8192;
         else if (kind == 0xC0u && d1 < NPROG) { trk_load(set.midi_ch ? 0u : seq_trk, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
         else if (kind == 0xB0u) {
-            if (d1 == 7u) ctl_cc7 = d2;
-            else if (d1 == 11u) ctl_mix_lvl[0] = d2;   /* (rei01 0.5) shortcut: not saved, a memory or the mixer page sets it back */
+            if (d1 == 7u) { ctl_cc7 = d2; dirty_hdr = 1; }
+            else if (d1 == 11u) { ctl_mix_lvl[0] = d2; dirty_hdr = 1; }   /* (rei01 0.5) shortcut: not saved, a memory or the mixer page sets it back */
             else if (d1 == 64u) ctl_sustain = d2 >= 64u;
             else if (d1 == 120u || d1 == 123u) { ctl_panic = 1; ctl_cut |= d1 == 120u; chord_clear(); }   /* (rei01 0.2) 120 = seco */
             else if (acid_live.on && (d1 == 74u || d1 == 71u || d1 == 73u || d1 == 72u)) {   /* (rei01 0.4) the SMK's faders 1-4: the acid's */
