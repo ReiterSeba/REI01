@@ -71,17 +71,20 @@ static struct {
  * plus its place in the render: 80..256 frames, ~3.8 ms on average (256-frame halves and a 96..160
  * band: ~5.8 ms). Measured under load (65 % CPU): a 64..112 band started renders at
  * 48..119 with no glitch; one render was once seen 29 frames under the floor: a packet (46) must
- * still be in hand then. */
-#define UA_N 512u                /* ring, frames (16-bit L | R << 16); a power of two */
-#define UA_PRIME 104u            /* silence ahead of the first rendered frame */
-#define UA_LO 80u                /* a render may start late: keep a packet and more in hand */
-#define UA_HI 128u
+ * still be in hand then.
+ * rei01 1.2: the FM-1 renders 256-frame halves and taps them only when the whole half is done, up to 5.8 ms
+ * after the fill is measured: 80..128 ran dry in every half (held samples, up to 45.1 frames a ms sent). The floor is now a half
+ * plus a packet less 14 frames: +4.7 ms on the USB audio. */
+#define UA_N 1024u               /* ring, frames (16-bit L | R << 16); a power of two */
+#define UA_PRIME 312u            /* silence ahead of the first rendered frame */
+#define UA_LO 288u               /* a render may start late: keep a packet and more in hand */
+#define UA_HI 336u
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
 /* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 113u
-#define UA_LO48 87u
-#define UA_HI48 139u
+#define UA_PRIME48 340u
+#define UA_LO48 314u
+#define UA_HI48 366u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
 _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
