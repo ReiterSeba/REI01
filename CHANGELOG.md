@@ -3,6 +3,18 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## rei01 2.0 – 2026-12-20
+
+- Tres sonidos: BOMBO (canal 10), ÁCIDO (siempre en la pista A, canal 11) y SINTE (pista B, canal 12) con las 8
+  voces. Las pistas C y D ya no reciben nada.
+- Salen el arpegiador, la página ESCALA, la tabla PROPIA (y su página web) y los programas propios. PRESETS en el
+  sinte = solo los de fábrica; las 8 memorias guardan todo.
+- EDIT = SINTE / SINTE 2: CUTOFF RESO ENV AMT DRIVE / ATAQUE CAÍDA DEL FILTRO RELEASE POSICIÓN (PW). ENV y LFO no
+  hacen nada.
+- ARP = EN VIVO: nivel, medidor, última nota, mute y solo de ÁCIDO, SINTE y BOMBO. GLO + teclas blancas 5-7 =
+  mute, 9-11 = solo. Un mute o un solo se ve en rojo en la cabecera. El bombo muteado no hace DUCK.
+- El bombo: la velocidad cambia el volumen en forma lineal (90 = -3 dB, antes -6 dB).
+
 ## 3.9 – 2026-12-12
 
 - **MIDI clock: the sequencer started by hand stays in time.** With a MIDI clock coming in (SYNC AUTO, USB or TRS),

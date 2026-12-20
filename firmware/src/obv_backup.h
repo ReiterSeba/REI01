@@ -28,7 +28,6 @@ static const bk_region_t BK_REG[] = {
     {PSECT_AT, NPSECT},
     {BLOBS_AT, NBLOB},
     {SLOTS_AT, NBLOB * SLOT_SECT},
-    {WTU_AT, WTU_SECT},                          /* (rei01 0.6) PROPIA: the wavetable page writes it here */
 };
 #define BK_NREG (sizeof BK_REG / sizeof BK_REG[0])
 

@@ -303,34 +303,28 @@ static void ui_seq_knobs(const knob_view_t *k)
 
 /* the mixer page's strip (instead of the scope and the voice lights): per track a column with its letter, its level
  * as a bar, its state (PLAY, STOP, NEXT, ENDS), MUTE and SOLO lit; the chosen track framed */
-static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const uint32_t *state, uint32_t sel, uint32_t blink,
-                         const uint8_t *meter)   /* (VIBE) meter: what each track plays now, 0..44 px */
+static void ui_mix_strip(const uint8_t *lvl, uint32_t mute, uint32_t solo, const char *const *note, const char *const *name, uint32_t sel,
+                         const uint8_t *meter)   /* (rei01 2.0) EN VIVO: ACIDO SINTE BOMBO, the level, the meter, the last note, M / S */
 {
-    static const char *const ST[5] = {"STOP", "PLAY", "NEXT", "ENDS", "OFF"};
     uint32_t t;
     cv_begin(240, 94, C_PANEL);
-    for (t = 0; t < 4u; t++) {
-        int32_t x = (int32_t)t * 60 + 3, h = (int32_t)lvl[t] * 44 / 127;
-        uint16_t c = C_TRKC[t], dim = blend565(C_PANEL, c, 90);
-        char tl[2] = {(char)('A' + t), 0};
-        const char *st = ST[state[t] > 4u ? 4u : state[t]];   /* (4: no length, off) */
-        uint16_t stc = state[t] == 1u ? C_GREEN : state[t] == 2u || state[t] == 3u ? (blink ? C_AMBER : C_DIMT) : C_DIMT;
-        if (t == sel) { cv_rect(x - 2, 0, 58, 1, c); cv_rect(x - 2, 93, 58, 1, c); cv_rect(x - 2, 0, 1, 94, c); cv_rect(x + 55, 0, 1, 94, c); }
-        cv_rect(x + 2, 4, 18, 18, c);
-        cv_text(x + 11 - text_w(&FONT_S, tl) / 2, 5, &FONT_S, tl, C_PANEL);
-        cv_rect(x + 26, 4, 8, 44, C_KNOB);                    /* the level */
-        cv_rect(x + 26, 48 - h, 8, h, mute >> t & 1u || (solo && !(solo >> t & 1u)) ? C_KNOB_HI : c);
-        cv_rect(x + 2, 28, 18, 20, dim);
+    for (t = 0; t < 3u; t++) {
+        int32_t x = (int32_t)t * 80 + 3, h = (int32_t)lvl[t] * 44 / 127;
+        uint16_t c = C_TRKC[t];
+        if (t == sel) { cv_rect(x - 2, 0, 78, 1, c); cv_rect(x - 2, 93, 78, 1, c); cv_rect(x - 2, 0, 1, 94, c); cv_rect(x + 75, 0, 1, 94, c); }
+        cv_text(x + 2, 4, &FONT_S, name[t], c);
+        cv_text(x + 2, 28, &FONT_S, note[t], C_CREAM);
+        cv_rect(x + 50, 4, 8, 44, C_KNOB);                    /* the level */
+        cv_rect(x + 50, 48 - h, 8, h, mute >> t & 1u || (solo && !(solo >> t & 1u)) ? C_KNOB_HI : c);
         {   /* (VIBE) the meter beside the level: green, from -6 dB amber, near full red */
             int32_t mh = meter[t] > 44u ? 44 : (int32_t)meter[t], j;
-            cv_rect(x + 37, 4, 6, 44, C_KNOB);
-            for (j = 0; j < mh; j += 2) cv_rect(x + 37, 46 - j, 6, 1, j >= 40 ? C_CREAM : j >= 31 ? RGB(255, 120, 100) : C_AMBER);
+            cv_rect(x + 61, 4, 6, 44, C_KNOB);
+            for (j = 0; j < mh; j += 2) cv_rect(x + 61, 46 - j, 6, 1, j >= 40 ? C_CREAM : j >= 31 ? RGB(255, 120, 100) : C_AMBER);
         }
-        cv_text(x + 2, 52, &FONT_S, st, stc);
-        cv_rect(x + 2, 72, 24, 18, mute >> t & 1u ? C_RED : C_KNOB);
-        cv_text(x + 14 - text_w(&FONT_S, "M") / 2, 73, &FONT_S, "M", mute >> t & 1u ? C_PANEL : C_DIMT);
-        cv_rect(x + 30, 72, 24, 18, solo >> t & 1u ? C_CREAM : C_KNOB);
-        cv_text(x + 42 - text_w(&FONT_S, "S") / 2, 73, &FONT_S, "S", solo >> t & 1u ? C_PANEL : C_DIMT);
+        cv_rect(x + 2, 64, 32, 24, mute >> t & 1u ? C_RED : C_KNOB);
+        cv_text(x + 18 - text_w(&FONT_S, "M") / 2, 67, &FONT_S, "M", mute >> t & 1u ? C_PANEL : C_DIMT);
+        cv_rect(x + 38, 64, 32, 24, solo >> t & 1u ? C_CREAM : C_KNOB);
+        cv_text(x + 54 - text_w(&FONT_S, "S") / 2, 67, &FONT_S, "S", solo >> t & 1u ? C_PANEL : C_DIMT);
     }
     cv_blit(0, 146);
 }

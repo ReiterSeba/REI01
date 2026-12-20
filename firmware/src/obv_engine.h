@@ -213,7 +213,6 @@ static uint32_t grp_n[NPART];
 
 #include "obv_acid.h"
 #include "obv_wt_tables.h"
-static int16_t wt_user[WT_MIPS][WT_F][WT_N] __attribute__((section(".pool")));   /* (rei01 0.6) PROPIA: from the flash at boot */
 /* (rei01 0.5) a wavetable oscillator: WAVE 4-7 = table 0-3, pw = the position (PW and the LFO's PWM move it).
  * The mip by pitch keeps it alias free; linear between samples and between frames. No delay (osc_step's is one
  * sample: shortcut: osc 1 and 2 one sample apart when one is WT, inaudible). */
@@ -221,7 +220,7 @@ static inline __attribute__((always_inline)) int32_t wt_step(osc_t *o, uint32_t 
 {
     uint32_t ph = o->ph + inc, m = inc < 24000000u ? 0u : inc < 97000000u ? 1u : inc < 390000000u ? 2u : 3u;
     uint32_t f = pw >> 28, ff = (pw >> 12) & 0xFFFFu, i = ph >> 24, j = (i + 1u) & 255u, fi = (ph >> 8) & 0xFFFFu;
-    const int16_t (*t)[WT_F][WT_N] = w > 7u ? (const int16_t (*)[WT_F][WT_N])wt_user : WT[w - 4u];
+    const int16_t (*t)[WT_F][WT_N] = WT[(w - 4u) & 3u];   /* (rei01 2.0: no PROPIA; an old 8 plays OSCURA) */
     const int16_t *a = t[m][f], *b = t[m][f < WT_F - 1u ? f + 1u : f];
     int32_t sa, sb;
     if (reset_t >= 0) ph = (inc >> 15) * (uint32_t)reset_t;
@@ -295,7 +294,7 @@ static void voice_release(uint32_t part, uint32_t note, uint32_t from_arp)
     if (!part && ctl_acid_on) { acid_note_off(note); return; }
     const uint8_t *pv = pt[part].p->v;
     uint32_t v, mode = pv[P_MODE];
-    if ((mode == M_MONO || mode == M_UNISON) && !from_arp && nheld[part] && pv[P_ARP_MODE] == A_OFF) {
+    if ((mode == M_MONO || mode == M_UNISON) && !from_arp && nheld[part] && 1) {
         uint32_t n = grp_n[part], i;
         voice_t *v0 = &vc[grp_v[part][0]];
         if (n && v0->gate && v0->part == part && v0->grp && v0->note == note) {
@@ -400,7 +399,7 @@ static void arp_tick(uint32_t p)
 {
     const uint8_t *pv = pt[p].p->v;
     arp_t *a = &arp[p];
-    uint32_t mode = pv[P_ARP_MODE], div = DIV_PER_QUARTER[pv[P_ARP_DIV] % NDIV], q;
+    uint32_t mode = A_OFF, div = DIV_PER_QUARTER[pv[P_ARP_DIV] % NDIV], q;   /* (rei01 2.0) no arp */
     if (mode == A_OFF) {
         if (a->was_on) { arp_stop_note(p); a->was_on = 0; }
         return;
@@ -444,7 +443,7 @@ static uint32_t sus_was;                        /* bit p: sound p was held */
 static inline uint32_t part_sus(uint32_t p) { return ctl_sustain || (ctl_hold >> p & 1u); }
 static void ev_note_on(uint32_t p, uint32_t note, uint32_t vel)
 {
-    uint32_t i, arp_on = pt[p].p->v[P_ARP_MODE] != A_OFF, sus = part_sus(p);
+    uint32_t i, arp_on = 0, sus = part_sus(p);   /* (rei01 2.0) no arp */
     if (arp_on && sus) {                        /* latch: a new chord after all keys were up starts over */
         for (i = 0; i < nheld[p]; i++)
             if (held[p][i].phys) break;
@@ -470,7 +469,6 @@ static void ev_note_off(uint32_t p, uint32_t note)
         if (held[p][i].note == note) held[p][i].phys = 0;
     if (part_sus(p)) return;                    /* the pedal / its HOLD keeps it */
     held_remove(p, note);
-    if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
     voice_release(p, note, 0);
 }
 
@@ -483,7 +481,6 @@ static void ev_sustain_up(uint32_t p)           /* the pedal / its HOLD let go: 
             if (held[p][i].phys) held[p][j++] = held[p][i];
             else gone[ng++] = held[p][i].note;
         nheld[p] = j;
-        if (pt[p].p->v[P_ARP_MODE] != A_OFF) return;
         for (i = 0; i < ng; i++) voice_release(p, gone[i], 0);
     }
 }
@@ -912,7 +909,11 @@ static void engine_audio(int32_t *out, uint32_t n)
         }
     }
     kick_duck(out, snd_c, snd_d, snd_r, snd_v, n);   /* (rei01 0.7) los golpes, y el DUCK sobre lo de antes */
-    kick_render(out, snd_d, snd_r, n);          /* (rei01) el BOMBO, a la mezcla y a sus envíos */
+    {                                           /* (rei01) el BOMBO, a la mezcla y a sus envíos; (2.0) la pista C del mezclador = su nivel y su mute */
+        int32_t kl = ctl_mix_off >> 2 & 1u ? 0 : (int32_t)ctl_mix_lvl[2];
+        uint32_t pk = kick_render(out, snd_d, snd_r, n, kl * kl * 4096 / 10000);
+        if (pk > ui_trk_peak[2]) ui_trk_peak[2] = pk;
+    }
     for (i = 0; i < n; i++) {                   /* the output stage: a gentle tanh, never a hard clip */
         int32_t l = softclip((clampi(out[2u * i], -262144, 262143) >> 2) * vol_q12 >> 10);
         int32_t r = softclip((clampi(out[2u * i + 1u], -262144, 262143) >> 2) * vol_q12 >> 10);

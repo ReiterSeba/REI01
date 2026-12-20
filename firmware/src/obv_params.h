@@ -47,11 +47,11 @@ typedef struct {
     uint8_t max, def, kind, cc;                 /* cc: a fixed MIDI CC, 0 = taken from 20 up in table order */
 } pdef_t;
 static const pdef_t PDEF[NPARAM] = {
-    [P_O1_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
+    [P_O1_WAVE] = {"WAVE", 7, W_SAW, K_WAVE, 0},   /* (rei01 2.0: no PROPIA) */
     [P_O1_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O1_LVL] = {"LEVEL", 127, 110, K_NUM, 0},
     [P_NOISE] = {"NOISE", 127, 0, K_NUM, 0},
-    [P_O2_WAVE] = {"WAVE", 8, W_SAW, K_WAVE, 0},
+    [P_O2_WAVE] = {"WAVE", 7, W_SAW, K_WAVE, 0},
     [P_O2_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O2_LVL] = {"LEVEL", 127, 100, K_NUM, 0},
     [P_O2_SEMI] = {"SEMI", 48, 24, K_SEMI, 0},
@@ -131,7 +131,7 @@ enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2,
        PG_LFO2, PG_ARP, PG_CHORUS, PG_DELAY, PG_REVERB, PG_DRIVE, PG_OUTPUT, PG_GLOBAL, PG_SCALE, PG_SETUP,   /* (3.6: SCALE after GLOBAL) (3.3, as native 3.2) VOICE under EDIT, after OSC 2 */
        PG_KICK, PG_KICK2,                       /* (rei01) el BOMBO: TONO CAIDA BARRIDO CLIC / SATUR REVERB DELAY */
        PG_ACID, PG_ACID2,                       /* (rei01 0.4) la voz ÁCIDA de la pista A */
-       PG_MIXER, PG_MEM, NPAGE };              /* the mixer (VIBE), (rei01 0.3) MEMORY: drawn by hand */
+       PG_MIXER, PG_MEM, PG_SYN, PG_SYN2, NPAGE };   /* (rei01 2.0) SINTE / SINTE 2: the synth's 8 knobs (EDIT) */              /* the mixer (VIBE), (rei01 0.3) MEMORY: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
@@ -158,8 +158,10 @@ static const page_t PAGE[NPAGE] = {
     [PG_KICK2] = {"BOMBO 2", {-1, -1, -1, -1}},
     [PG_ACID] = {"ACIDO", {-1, -1, -1, -1}},   /* (rei01 0.4) obv_acid.h: drawn by hand */
     [PG_ACID2] = {"ACIDO 2", {-1, -1, -1, -1}},
-    [PG_MIXER] = {"MIXER", {-1, -1, -1, -1}},   /* level, pan, send per track (VIBE): drawn by hand */
+    [PG_MIXER] = {"EN VIVO", {-1, -1, -1, -1}},   /* level, pan, send per track (VIBE): drawn by hand */
     [PG_MEM] = {"MEMORY", {-1, -1, -1, -1}},   /* (rei01 0.3) the 8 memories: sounds, mix, effects, MASTER, kick */
+    [PG_SYN] = {"SINTE", {P_CUTOFF, P_RESO, P_FENV_AMT, P_DRIVE}},
+    [PG_SYN2] = {"SINTE 2", {P_AA, P_FD, P_AR, P_O1_PW}},   /* (PW = the wavetable's position) */
 };
 
 typedef struct { uint8_t v[PATCH_BYTES]; } patch_t;   /* v[0..NPARAM) the parameters, v[NPARAM..] the name */

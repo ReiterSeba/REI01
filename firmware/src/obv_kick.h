@@ -81,7 +81,7 @@ static void kick_trigger(uint32_t note, uint32_t vel)
     kk.sw = (int32_t)(b * 48u * 256u / 127u) << 8;   /* hasta 4 octavas arriba */
     kk.kd = KICK_DEC[ctl_kick[KB_CAIDA] & 127u];
     kk.ks = KICK_SWP[b & 127u];
-    kk.lvl = (int32_t)((vel ? vel : 1u) * vel * 32767u / 16129u);
+    kk.lvl = (int32_t)((vel ? vel : 1u) * 32767u / 127u);   /* (rei01 2.0) lineal: 90 = -3 dB */
     kk.on = 1;
     ui_kick_hit++;
 }
@@ -92,10 +92,11 @@ static void kick_cut(void) { kk.on = 0; kk.amp = kk.cl = 0; kk.tail = kk.tail_n 
 /* (rei01 0.7) los golpes de este bloque, y el DUCK: cada golpe baja un momento lo que ya está en la mezcla (las voces,
  * el ácido) y sus envíos, hasta -20 dB, y vuelve en ~150 ms. Antes de kick_render: el bombo no se baja a sí mismo */
 static int32_t kd_env, kd_g = 32768;
+static int32_t kick_g12;                        /* (rei01 2.0) EN VIVO: el nivel y el mute del bombo, deslizado */
 static void kick_duck(int32_t *out, int32_t *s1, int32_t *s2, int32_t *s3, int32_t *s4, uint32_t n)
 {
     uint32_t i, d = ctl_duck;
-    while (kq_r != kq_w) { uint32_t e = kq[kq_r % KQ]; kq_r++; kick_trigger(e & 127u, e >> 8 & 127u); kd_env = 32767; }
+    while (kq_r != kq_w) { uint32_t e = kq[kq_r % KQ]; kq_r++; kick_trigger(e & 127u, e >> 8 & 127u); if (kick_g12) kd_env = 32767; }   /* (2.0: muteado no baja nada) */
     if (!d && kd_g == 32768) return;
     for (i = 0; i < n; i++) {
         int32_t gt = 32768 - (int32_t)((uint32_t)kd_env * d * 29u / (127u * 32u)), g;
@@ -108,11 +109,11 @@ static void kick_duck(int32_t *out, int32_t *s1, int32_t *s2, int32_t *s3, int32
         s3[i] = (int32_t)(((int64_t)s3[i] * g) >> 15); s4[i] = (int32_t)(((int64_t)s4[i] * g) >> 15);
     }
 }
-static void kick_render(int32_t *out, int32_t *snd_d, int32_t *snd_r, uint32_t n)
+static uint32_t kick_render(int32_t *out, int32_t *snd_d, int32_t *snd_r, uint32_t n, int32_t g12)   /* -> el pico */
 {
-    uint32_t i;
+    uint32_t i, pk = 0;
     int32_t g, clv, rv, dv, vol;
-    if (!kk.on && !kk.tail_n) return;
+    if (!kk.on && !kk.tail_n) { kick_g12 = g12; return 0; }
     g = 256 + (int32_t)ctl_kick[KB_SAT] * 2816 / 127;   /* SATURACIÓN: x1 .. x12 (Q8) */
     clv = (int32_t)ctl_kick[KB_CLIC] * 150;              /* el ruido del clic, hasta ~0,6 */
     rv = ctl_kick[KB_REV]; dv = ctl_kick[KB_DLY];
@@ -136,7 +137,12 @@ static void kick_render(int32_t *out, int32_t *snd_d, int32_t *snd_r, uint32_t n
         if (kk.tail_n) { y += kk.tail * kk.tail_n / KICK_XF; kk.tail_n--; }
         kk.last = y;
         y = (int32_t)(((int64_t)y * vol * 23) >> 18);   /* x1,4 a CC 7 = 127: a la escala del bus (~-5 dBFS de pico a 100) */
+        kick_g12 += (g12 - kick_g12) >> 6;
+        if (kick_g12 - g12 < 64 && g12 - kick_g12 < 64) kick_g12 = g12;
+        y = (int32_t)(((int64_t)y * kick_g12) >> 12);
+        if ((uint32_t)(y < 0 ? -y : y) > pk) pk = (uint32_t)(y < 0 ? -y : y);
         out[2u * i] += y; out[2u * i + 1u] += y;
         snd_r[i] += (y * rv) >> 7; snd_d[i] += (y * dv) >> 7;
     }
+    return pk;
 }

@@ -132,8 +132,8 @@ static int is_mem_page(uint32_t pg) { return pg == PG_MEM; }
  * memory holds the four tracks' sounds, the mixer, the effects, DRIVE, MASTER and the kick, no steps. What plays is the
  * working copy of the memory loaded last (set.pat); only SAVE writes the flash. KNOB 1 / PRESETS the memory, KNOB 2 /
  * SELECT the action, SAVE does it; what throws unsaved changes away or overwrites another memory asks once more */
-enum { MA_SAVE, MA_LOAD, MA_COPY, MA_PASTE, MA_INIT, MA_SOUND, NMA };
-static const char *const MA_NAME[NMA] = {"SAVE", "LOAD", "COPY", "PASTE", "INIT", "SOUND"};
+enum { MA_SAVE, MA_LOAD, MA_COPY, MA_PASTE, MA_INIT, NMA, MA_SOUND };   /* (rei01 2.0) SOUND (a program save) is gone */
+static const char *const MA_NAME[NMA + 1] = {"SAVE", "LOAD", "COPY", "PASTE", "INIT", "SOUND"};
 static uint32_t slot_sel, pend_slot;            /* pend_slot: a memory + 1 whose save waits for the quiet (an erase stalls the sound) */
 static uint32_t mem_act, mem_arm, mem_arm_t, prog_sel, clip_ok;   /* mem_arm: the action + 1 that asks */
 /* the panel as sloopDX's: a function button tapped (let go, nothing else touched) opens its pages; held, it is a
@@ -175,7 +175,9 @@ static void prog_put(uint32_t n, const patch_t *p)   /* program n is the user's 
 
 /* four sounds, one per track: the panel is on the chosen track's (ALGORITHM, the pads' last row): the keys play it,
  * the pages edit it, PRESETS picks it, SAVE saves it. The effects are one chain: track A's sound sets them. */
-static const char TRK_L[NTRK + 1] = "ABCD";
+static const char *const TRK_N[NTRK] = {"ACIDO", "SINTE", "BOMBO", "-"};   /* (rei01 2.0) A = el ácido, B = el sinte, C = el bombo (nivel, mute, solo) */
+#define NPRE_SYN (NFACT + NVIBE)                 /* (rei01 2.0) PRESETS: solo los de fábrica */
+static uint8_t last_note[3] = {255, 255, 255};   /* (rei01 2.0) EN VIVO: la última nota de cada sonido (255: ninguna) */
 /* the effects are global (as a DAW's return tracks): a sound on track A brings no effects with it and takes none away,
  * so a program change, a dice or a load on A never cuts the reverb's tail. They live in track A's patch (the FX page
  * and the engine read them there) and are kept in set.fx */
@@ -187,9 +189,9 @@ static void fx_sync(void)                       /* the effects as edited (FX pag
     if (ch) { set.fx_ok = FX_OK; set_dirty = 1; set_t = fm1_ms; }
 }
 static int is_a_only(uint32_t p) { return p >= P_CHO_RATE && p <= P_REV_MIX; }   /* (the effects: one chain; each sound has its arp) */
-static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[seq_trk % NTRK]; }
-static uint32_t ed_prog(void) { return trk_prog[seq_trk % NTRK]; }
-static uint32_t ed_edited(void) { return trk_edited[seq_trk % NTRK]; }
+static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[1]; }   /* (rei01 2.0) the panel edits the SINTE (B): A is the acid */
+static uint32_t ed_prog(void) { return trk_prog[1]; }
+static uint32_t ed_edited(void) { return trk_edited[1]; }
 
 static void trk_load(uint32_t t, uint32_t n)    /* track t: program n */
 {
@@ -212,6 +214,7 @@ static void trk_load(uint32_t t, uint32_t n)    /* track t: program n */
 static void play_note(uint32_t on, uint32_t note, uint32_t vel, uint32_t part)
 {
     note_event_p(part % NTRK, on, note & 127u, vel);
+    if (on && part < 2u) last_note[part] = (uint8_t)(note & 127u);
 }
 #include "obv_scale.h"                         /* (3.6) KEY, SCALE, CHORD, TUNING */
 
@@ -380,7 +383,8 @@ static void snd_apply(const psnd_t *s)          /* a memory into what plays (pla
     set.prog = set.tprog[0];
     mx_to_set(&s->mx);
     if (s->kick.magic == KICK_MAGIC) { kick_live = s->kick; kick_apply(); }
-    if (s->acid.magic == ACID_MAGIC) acid_live = s->acid; else acid_live.on = 0;   /* (a 0.3 memory: A is the synth) */
+    if (s->acid.magic == ACID_MAGIC) acid_live = s->acid; else acid_preset(&acid_live, 0);
+    acid_live.on = 1;                           /* (rei01 2.0) A is always the acid */
     acid_apply();
     set_dirty = 1; set_t = fm1_ms;
 }
@@ -448,7 +452,7 @@ static uint32_t rn(uint32_t lo, uint32_t hi) { return lo + xorshift(&rnd) % (hi 
 static void randomize(void)
 {
     uint32_t i, r;
-    patch_t *d = &live_p[seq_trk % NTRK];
+    patch_t *d = &live_p[1];
     for (i = 0; i < NPARAM; i++) d->v[i] = PDEF[i].def;
     d->v[P_O1_WAVE] = (uint8_t)rn(1, 3);
     d->v[P_O2_WAVE] = (uint8_t)rn(0, 3);
@@ -490,7 +494,7 @@ static void randomize(void)
     d->v[P_DLY_MIX] = (uint8_t)(rn(0, 1) ? 0 : rn(20, 70));
     d->v[P_REV_SIZE] = (uint8_t)rn(40, 127);
     d->v[P_REV_MIX] = (uint8_t)(rn(0, 3) ? rn(15, 60) : 0);
-    trk_edited[seq_trk % NTRK] = 1;
+    trk_edited[1] = 1;
     if (d == &live_p[0]) fx_keep(d);            /* (the dice leave the effects alone)*/
 }
 
@@ -523,7 +527,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     switch (PDEF[p].kind) {
     case K_BIP: if (v < 64u) { scat(s, "-"); fmt_u(t, 64u - v); } else { scat(s, v > 64u ? "+" : ""); fmt_u(t, v - 64u); } scat(s, t); break;
     case K_ONOFF: scat(s, v ? "ON" : "OFF"); break;
-    case K_WAVE: scat(s, WAVE_NAME[v > 8u ? 8u : v]); break;
+    case K_WAVE: scat(s, WAVE_NAME[v > 7u ? 7u : v]); break;
     case K_FTYPE: scat(s, FTYPE_NAME[v % NFTYPE]); break;
     case K_MODE: scat(s, MODE_NAME[v & 3u]); break;
     case K_LSHAPE: scat(s, LSHAPE_NAME[v % 6u]); break;
@@ -554,10 +558,13 @@ static void draw_header(void)
 {
     char tags[40];
     tags[0] = 0;
-    ui_tags_red = ctl_cc7 < 10u || ctl_mix_lvl[0] < 10u || ctl_mix_lvl[1] < 10u;   /* (rei01 0.6) muted by the SMK's faders: say so */
+    ui_tags_red = ctl_cc7 < 10u || ctl_mix_lvl[0] < 10u || ctl_mix_lvl[1] < 10u || ((set.mix_mute | set.mix_solo) & 7u);   /* (rei01 0.6) muted by the SMK's faders, (2.0) a mute or a solo: say so */
     if (ui_tags_red) {
-        scat(tags, ctl_cc7 < 10u ? "VOL MIDI 0" : ctl_mix_lvl[0] < 10u ? "NIVEL A 0" : "NIVEL B 0");
-        ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, seq_trk);
+        uint32_t t;
+        if (set.mix_solo & 7u) { scat(tags, "SOLO"); for (t = 0; t < 3u; t++) if (set.mix_solo >> t & 1u) { scat(tags, " "); scat(tags, TRK_N[t]); } }
+        else if (set.mix_mute & 7u) { scat(tags, "MUTE"); for (t = 0; t < 3u; t++) if (set.mix_mute >> t & 1u) { scat(tags, " "); scat(tags, TRK_N[t]); } }
+        else scat(tags, ctl_cc7 < 10u ? "VOL MIDI 0" : ctl_mix_lvl[0] < 10u ? "NIVEL ACIDO 0" : "NIVEL SINTE 0");
+        ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, 1u);
         return;
     }
     if (cut_shown_t && fm1_ms + 1u - cut_shown_t < 1000u) {
@@ -565,7 +572,7 @@ static void draw_header(void)
         param_value(v, P_CUTOFF, ed_patch(P_CUTOFF)->v[P_CUTOFF]);
         scat(tags, "CUTOFF ");
         scat(tags, v);
-        ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, seq_trk);
+        ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, 1u);
         return;
     }
     {   /* short words; mode, filter, HOLD and PLAY always (at most 21 characters: MONO NOTCH HOLD PLAY); then,
@@ -587,7 +594,7 @@ static void draw_header(void)
         if (hold >> seq_trk & 1u) scat(tags, " HOLD");
         if (ctl_seq_run) scat(tags, " PLAY");   /* (rei01: the MIDI START of the SMK) */
     }
-    ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, seq_trk);
+    ui_header(ed_prog(), ed_patch(0)->v + NPARAM, ed_edited(), tags, 1u);
 }
 
 
@@ -624,10 +631,10 @@ static void draw_page(void)
         k[i].bip = 0;
         k[i].value[0] = 0;
         if (page == PG_MIXER && !layer) {      /* the mixer: A-D, the row LEVEL / PAN / SEND (F1 again: the next row) */
-            static const char *const ML[NTRK] = {"A", "B", "C", "D"}, *const MM[4] = {"VOLUME", "FILTER", "DRIVE", "COMP"};
+            static const char *const MM[4] = {"VOLUME", "FILTER", "DRIVE", "COMP"};
             uint32_t t = i;
-            k[i].label = mix_row == 6u ? MM[t] : ML[t];
-            k[i].present = 1;
+            k[i].label = mix_row == 6u ? MM[t] : TRK_N[t];
+            k[i].present = mix_row >= 6u || t < (mix_row ? 2u : 3u);   /* (rei01 2.0) LEVEL: ACIDO SINTE BOMBO; PAN and sends: the two synths */
             if (mix_row == 7u) {                /* (rei01 0.7) MASTER 2: OTT's DEPTH, the rest empty */
                 k[i].present = t == 0u;
                 if (t == 0u) { k[i].label = "OTT"; fmt_u(k[i].value, ((uint32_t)kick_live.ott * 100u + 63u) / 127u); scat(k[i].value, "%"); k[i].v = kick_live.ott; k[i].max = 127; }
@@ -705,7 +712,7 @@ static void draw_page(void)
     }
     {
         const char *t = pg->title;
-        if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : mix_row == 6u ? "MASTER" : "MASTER 2";
+        if (page == PG_MIXER && !layer) t = mix_row == 0u ? "EN VIVO" : mix_row == 1u ? "EN VIVO  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : mix_row == 6u ? "MASTER" : "MASTER 2";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -750,20 +757,20 @@ static void draw_leds(void)                     /* (32 voices: eight lights, eac
 /* the mixer's mute and solo (GLO held: white keys 1-4 / 5-8; VIBE: the pads' third and second rows) */
 static void mix_mute(uint32_t t)
 {
-    static char msg[12];
+    static char msg[16];
     t %= NTRK;
     set.mix_mute ^= (uint8_t)(1u << t);
     mix_apply(); set_dirty = 1; set_t = fm1_ms;
-    msg[0] = TRK_L[t]; msg[1] = 0; scat(msg, set.mix_mute >> t & 1u ? " MUTED" : " ON");
+    msg[0] = 0; scat(msg, TRK_N[t]); scat(msg, set.mix_mute >> t & 1u ? " MUTE" : " ON");
     say(msg);
 }
 static void mix_solo(uint32_t t)
 {
-    static char msg[12];
+    static char msg[20];
     t %= NTRK;
     set.mix_solo ^= (uint8_t)(1u << t);
     mix_apply(); set_dirty = 1; set_t = fm1_ms;
-    msg[0] = 0; scat(msg, set.mix_solo >> t & 1u ? "SOLO " : "SOLO OFF "); msg[slen(msg) + 1] = 0; msg[slen(msg)] = TRK_L[t];
+    msg[0] = 0; scat(msg, set.mix_solo >> t & 1u ? "SOLO " : "SOLO OFF "); scat(msg, TRK_N[t]);
     say(msg);
 }
 
@@ -773,8 +780,8 @@ static void glo_key(uint32_t k)                 /* GLO held: white keys 5-8 mute
 {
     static char msg[16];
     int32_t s2 = KEY_STEP[k];
-    if (s2 >= 4 && s2 < 8) mix_mute((uint32_t)(s2 - 4));
-    else if (s2 >= 8 && s2 < 12) mix_solo((uint32_t)(s2 - 8));
+    if (s2 >= 4 && s2 < 7) mix_mute((uint32_t)(s2 - 4));   /* (rei01 2.0) 5-7: ACIDO SINTE BOMBO */
+    else if (s2 >= 8 && s2 < 11) mix_solo((uint32_t)(s2 - 8));
     else if (s2 == 15) {                        /* tap tempo: the mean of the last taps */
         tap_t[2] = tap_t[1]; tap_t[1] = tap_t[0]; tap_t[0] = fm1_ms;
         if (tap_t[1] && tap_t[0] - tap_t[1] < 2000u) {
@@ -1011,7 +1018,7 @@ static void keys_in(uint32_t notes_only)
             keys_prev |= 1u << k;
             held_key[k] = (uint8_t)(base + k);
             key_step[k] = (uint8_t)ks;
-            if (ks) { glo_key(k); layer_used = 1; dirty_page = 1; continue; }
+            if (ks) { glo_key(k); layer_used = 1; dirty_page = dirty_hdr = 1; continue; }
             midi_send(0x90u | MIDI_OUT_CH, held_key[k], KEY_VEL(k));
             held_part[k] = (uint8_t)(seq_trk % NTRK);
             note_in(1, held_key[k], KEY_VEL(k), held_part[k]);
@@ -1080,17 +1087,17 @@ static void midi_in(uint32_t notes_only)
         if (st == 0xFAu || st == 0xFBu || st == 0xFCu) { dirty_tags = dirty_steps = 1; continue; }   /* (taken in midi_rt) */
         if (st >= 0xF0u) continue;
         if (ch == KICK_CH) {                    /* (rei01) el BOMBO: la nota da la altura, CC 7 su volumen, 120/123 todo */
-            if (kind == 0x90u && d2) kick_hit(d1, d2);
+            if (kind == 0x90u && d2) { kick_hit(d1, d2); last_note[2] = d1; }
             else if (kind == 0xB0u && d1 == 7u) ctl_kick_vol = d2;
             else if (kind == 0xC0u) { kick_preset(&kick_live, d1); kick_apply(); dirty_page = 1; }   /* el bombo de fábrica 1-8 */
             else if (kind == 0xB0u && (d1 == 120u || d1 == 123u)) { ctl_panic = 1; ctl_cut |= d1 == 120u; }
             continue;
         }
-        if (set.midi_ch && ch > set.midi_ch && ch < set.midi_ch + NTRK) {   /* the next three channels: tracks B-D */
+        if (set.midi_ch && ch == set.midi_ch + 1u) {   /* (rei01 2.0) the next channel: the SINTE (B); C and D are gone */
             uint32_t t = ch - set.midi_ch;
-            if (kind == 0x90u && d2) note_event_p(t, 1, d1, d2);
+            if (kind == 0x90u && d2) { note_event_p(t, 1, d1, d2); last_note[1] = d1; }
             else if (kind == 0x80u || kind == 0x90u) note_event_p(t, 0, d1, 0);
-            else if (kind == 0xC0u && d1 < NPROG) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
+            else if (kind == 0xC0u && d1 < NPRE_SYN) { trk_load(t, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
             else if (kind == 0xB0u && d1 == 11u) { ctl_mix_lvl[t] = d2; dirty_hdr = 1; }   /* (rei01 0.5) the SMK's FADER BANK C: the track's level, live */
             else if (kind == 0xB0u && cc_map[d1]) {
                 uint32_t p = d1 == 1u ? WHEEL_P[set.wheel % NWHEEL] : cc_map[d1] - 1u;
@@ -1101,14 +1108,15 @@ static void midi_in(uint32_t notes_only)
         }
         if (set.midi_ch && ch != set.midi_ch) continue;
         if (kind == 0x90u && d2) {
-            midi_part[ch - 1u][d1 & 127u] = (uint8_t)(seq_trk % NTRK);
+            midi_part[ch - 1u][d1 & 127u] = (uint8_t)(set.midi_ch ? 0u : seq_trk % 2u);
+            last_note[midi_part[ch - 1u][d1 & 127u]] = d1;
             note_in(1, d1, d2, midi_part[ch - 1u][d1 & 127u]);
         }
         else if (kind == 0x80u || kind == 0x90u) {
             note_in(0, d1, 0, midi_part[ch - 1u][d1 & 127u]);
         }
         else if (kind == 0xE0u) ctl_bend = (int32_t)(d1 | d2 << 7) - 8192;
-        else if (kind == 0xC0u && d1 < NPROG) { trk_load(set.midi_ch ? 0u : seq_trk, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
+        else if (kind == 0xC0u && d1 < NPRE_SYN) { trk_load(1u, d1); dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1; }
         else if (kind == 0xB0u) {
             if (d1 == 7u) { ctl_cc7 = d2; dirty_hdr = 1; }
             else if (d1 == 11u) { ctl_mix_lvl[0] = d2; dirty_hdr = 1; }   /* (rei01 0.5) shortcut: not saved, a memory or the mixer page sets it back */
@@ -1147,7 +1155,7 @@ static void trk_select(uint32_t t)
     static char msg[16];
     t %= NTRK;
     seq_trk = t;
-    msg[0] = 0; scat(msg, "TRACK "); msg[6] = "ABCD"[t]; msg[7] = 0;
+    msg[0] = 0; scat(msg, TRK_N[t]);
     say(msg);
     dirty_page = dirty_steps = dirty_tags = dirty_hdr = 1;
 }
@@ -1207,7 +1215,7 @@ static void app_main(void)
     if (set.dv_ok != DV_OK) { uint32_t t; for (t = 0; t < NTRK; t++) set.mix_drv[t] = 0; set.dv_type = DV_OVERDRIVE; set.dv_amt = 60; set.dv_tone = 90; set.dv_mix = 127; set.dv_ok = DV_OK; }
     if (set.m_ok != M_OK) { set.m_vol = 100; set.m_dj = 64; set.m_drive = 0; set.m_comp = 0; set.m_ok = M_OK; }
     if (set.link_ok != LINK_OK) { set.link = 0; set.link_ok = LINK_OK; }   /* (3.4) */
-    if (set.sc_ok != SC_OK) { set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK; }   /* (3.6: C MAJOR, single notes, equal) */
+    set.sc_key = set.sc_scale = set.sc_chord = set.sc_tun = 0; set.sc_ok = SC_OK;   /* (rei01 2.0: no SCALE page: single notes, equal) */
     if (set.rec_q != CH11_OK) { set.midi_ch = 11; set.rec_q = CH11_OK; set_dirty = 1; set_t = fm1_ms; }   /* (0.10) once: MIDI CH 11 (rec_q was unused) */
     if (set.su_ok != SU_OK) { set.clk_out = set.wheel = set.lights = 0; set.su_ok = SU_OK; }   /* (3.7: as before) */
     setup_apply();
@@ -1228,9 +1236,7 @@ static void app_main(void)
     if (set.pat >= NMEM) set.pat = 0;
     kick_preset(&kick_live, 0); kick_apply();   /* (rei01) the factory kick, until a memory brings its own */
     acid_preset(&acid_live, 0); acid_apply();   /* (rei01 0.4) off until switched on */
-    memcpy(wt_user, WT[0], sizeof wt_user);     /* (rei01 0.6) PROPIA before one is loaded: OSCURA */
 #ifndef OBV_HOST
-    { uint32_t m = 0; if (flash_ok && !st_read(WTU_AT, &m, 4u) && m == WTU_MAGIC) st_read(WTU_AT + 0x1000u, wt_user, sizeof wt_user); }
 #endif
     mem_read_all();                             /* (rei01 0.3) the eight memories; the one loaded last plays */
     if (mem_used >> set.pat & 1u) { snd_apply(&psnd[set.pat]); set_dirty = 0; }
@@ -1280,7 +1286,7 @@ static void app_main(void)
                     if (layer != LL[k] || layer_lock) continue;
                     if (!layer_used && fm1_ms - layer_t < 600u) {   /* a tap: the button's pages */
                         if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 4);
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SCALE : page == PG_SCALE ? PG_SETUP : PG_GLOBAL;   /* (3.6: SCALE, 3.7: SETUP) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page == PG_OUTPUT ? PG_SETUP : PG_GLOBAL;   /* (rei01 2.0: no SCALE) */
                         else if (is_mem_page(page)) mem_do();   /* MEMORY: SAVE does it */
                         else { np = PG_MEM; mem_open(); say("MEMORY"); }   /* SAVE tapped: MEMORY */
                     }
@@ -1316,16 +1322,8 @@ static void app_main(void)
             }
         }
         if (b & (1u << BTN_SEQ)) np = cycle_page(PG_KICK, 4);   /* (rei01: BOMBO, BOMBO 2, ACIDO, ACIDO 2) */
-        if (b & (1u << BTN_SEL) && (page == PG_ACID || page == PG_ACID2) && !layer) {   /* SELECT pressed: A = ACID / synth */
-            acid_live.on ^= 1u; acid_apply(); say(acid_live.on ? "A: ACIDO" : "A: SINTE"); dirty_page = dirty_hdr = 1;
-        }
-        if (b & (1u << BTN_EDIT)) np = cycle_page(PG_OSC1, 6);
-        if (b & (1u << BTN_ENV)) np = cycle_page(PG_FENV, 2);
-        if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 3);
-        if (b & (1u << BTN_ARP)) {
-            if (page == PG_ARP) { hold ^= 1u << (seq_trk % NTRK); ctl_hold = hold; dirty_tags = 1; }   /* on its page: the panel's sound's HOLD */
-            else np = PG_ARP;
-        }
+        if (b & (1u << BTN_EDIT)) np = cycle_page(PG_SYN, 2);   /* (rei01 2.0) the SINTE: presets + 8 knobs */
+        if (b & (1u << BTN_ARP)) { np = PG_MIXER; mix_row = 0; }   /* (rei01 2.0) EN VIVO (no arp) */
         if (b & (1u << BTN_PLAY)) {             /* (rei01 0.3, Rei's 14A) PLAY = HOLD of the panel's sound, on every page */
             hold ^= 1u << (seq_trk % NTRK); ctl_hold = hold;
             say(hold >> (seq_trk % NTRK) & 1u ? "HOLD ON" : "HOLD OFF");
@@ -1362,11 +1360,11 @@ static void app_main(void)
             acid_preset(&acid_live, (uint32_t)((int32_t)acid_live.preset + e + (int32_t)NAPRE * 4) % NAPRE); acid_live.on = 1; acid_apply();
             dirty_page = 1;
         } else if (e) {                         /* the chosen track's sound */
-            trk_load(seq_trk, (uint32_t)((int32_t)trk_prog[seq_trk % NTRK] + e + (int32_t)NPROG * 4) % NPROG);
+            trk_load(1u, (uint32_t)((int32_t)trk_prog[1] % (int32_t)NPRE_SYN + e + (int32_t)NPRE_SYN * 4) % NPRE_SYN);
             dirty_hdr = dirty_page = dirty_tags = dirty_steps = 1;
         }
         if ((e = link_enc_take(ENC_ALGORITHM)) != 0) {   /* ALGORITHM: the track A-D (as sloopDX) */
-            trk_select((uint32_t)clampi((int32_t)seq_trk + (e > 0 ? 1 : -1), 0, NTRK - 1));
+            trk_select((uint32_t)clampi((int32_t)seq_trk + (e > 0 ? 1 : -1), 0, 1));   /* (rei01 2.0) A ACIDO, B SINTE */
         }
         if ((e = link_enc_take(ENC_SELECT)) != 0) {   /* SELECT (VIBE's DATA): MEMORY its action, else the tempo */
             static char msg[16];
@@ -1396,6 +1394,7 @@ static void app_main(void)
                 mem_knob_turn(k, e);
                 dirty_steps = 1;
             } else if (page == PG_MIXER) {      /* the mixer: track k's LEVEL / PAN / SEND */
+                if (mix_row < 6u && k >= (mix_row ? 2u : 3u)) continue;   /* (rei01 2.0) no D; the kick: only its level */
                 if (mix_row == 7u) {            /* (rei01 0.7) MASTER 2: OTT (kept with the kick, in the memory) */
                     if (k == 0) { kick_live.ott = (uint8_t)clampi((int32_t)kick_live.ott + e * 2, 0, 127); kick_apply(); }
                 }
@@ -1513,7 +1512,7 @@ static void app_main(void)
         if (dirty_tags) { dirty_tags = 0; draw_tags(); }
         if (page == PG_MIXER) {                 /* the mixer: its strip instead of the scope and the voice lights */
             static uint32_t mix_key = 0xFFFFFFFFu;
-            uint32_t t, st[NTRK], blink = (fm1_ms / 250u) & 1u, mk = set.mix_mute | set.mix_solo << 4 | seq_trk << 8 | blink << 10;
+            uint32_t t, mk = set.mix_mute | set.mix_solo << 4 | seq_trk << 8;
             static uint8_t meter[NTRK]; static uint32_t t_meter;
             if (fm1_ms - t_meter >= 30u) {      /* (VIBE) the meters: a peak rises at once, falls ~2 px per 30 ms */
                 t_meter = fm1_ms;
@@ -1524,10 +1523,20 @@ static void app_main(void)
                     meter[t] = (uint8_t)(m > meter[t] ? m : meter[t] > 2u ? meter[t] - 2u : 0u);
                 }
             }
-            for (t = 0; t < NTRK; t++) { st[t] = 1u; mk = mk * 7u + st[t] + set.mix_lvl[t] * 5u + meter[t] * 131u; }   /* (rei01 0.3: every track plays) */
+            for (t = 0; t < NTRK; t++) mk = mk * 7u + set.mix_lvl[t] * 5u + meter[t] * 131u + (t < 3u ? last_note[t] * 3u : 0u);
             if ((dirty_steps || mk != mix_key) && fm1_ms - t_steps >= 30u) {
                 dirty_steps = 0; t_steps = fm1_ms; mix_key = mk;
-                ui_mix_strip(set.mix_lvl, set.mix_mute, set.mix_solo, st, seq_trk, blink, meter);
+                {   /* (rei01 2.0) EN VIVO: the last note of each */
+                    static char nn[3][6];
+                    const char *np3[3];
+                    for (t = 0; t < 3u; t++) {
+                        nn[t][0] = 0;
+                        if (last_note[t] < 128u) { scat(nn[t], SC_NOTE[last_note[t] % 12u]); fmt_u(nn[t] + slen(nn[t]), last_note[t] / 12u); }   /* (60 = C5, as the SMK) */
+                        else scat(nn[t], "-");
+                        np3[t] = nn[t];
+                    }
+                    ui_mix_strip(set.mix_lvl, set.mix_mute, set.mix_solo, np3, TRK_N, seq_trk, meter);
+                }
             }
         } else {
         if (fm1_ms - t_led >= 40u) {
